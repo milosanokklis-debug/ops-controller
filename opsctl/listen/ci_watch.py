@@ -27,22 +27,22 @@ class CiWatchMixin:
         prs = agents.job_prs(job, self._repos(job))
         return prs if len(prs) > 1 and not self._job_prs(job, now) else []
 
+    def _reads(self):
+        """The listener's gh as `opsctl job` uses it (argv only), each call with the account of the repo it names."""
+        from opsctl import ci
+        return ci.Reads(lambda argv: self.gh(ci.argv_repo(argv), argv), self.gh_rules)
+
     def _read_pr(self, jid, pr, now):
         """ci.read() of one PR, or None when gh failed; read at most once per CI_EVERY (merge check and CI watch
         share the read)."""
-        from opsctl import ci
         hit = self.pr_seen.get(pr)
         if hit and now - hit[0] < CI_EVERY:
             return hit[1]
-        rc, out = self.gh(agents.pr_repo(pr), ci.view_argv(pr))
-        st = None
-        if rc != 0:
-            self.log("job %s: cannot read %s (gh rc %s: %s)" % (jid, pr, rc, out))
-        else:
-            try:
-                st = ci.read(json.loads(out))
-            except ValueError as e:  # json's errors are ValueErrors too
-                self.log("job %s: %s unreadable: %s" % (jid, pr, e))
+        try:
+            st = self._reads().pr(pr)
+        except ValueError as e:
+            st = None
+            self.log("job %s: cannot read %s: %s" % (jid, pr, e))
         self.pr_seen[pr] = (now, st)
         return st
 
@@ -248,10 +248,7 @@ class CiWatchMixin:
         prs = self._job_prs(j, now)
         if not prs or (j.get("after_merge") and all((self._read_pr(jid, pr, now) or {}).get("merged") for pr in prs)):
             return
-
-        def gh(argv):
-            return self.gh(next((agents.pr_repo(a) for a in argv if agents.PR_URL.fullmatch(str(a))), None), argv)
-        held = jobcli._merge_prs(j, jid, prs, gh, self.env, self.hub, gated=gate.mode(j) == "critical",
+        held = jobcli._merge_prs(j, jid, prs, self._reads(), self.env, self.hub, gated=gate.mode(j) == "critical",
                                  qa_gated=self._qa_on(j))
         if held:
             if any(h.startswith(("infra: ", "proof: ")) for h in held):

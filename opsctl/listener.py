@@ -127,6 +127,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.gh, self.ci_attempts = gh, ci_attempts  # gh(repo, argv) -> (rc, stdout); None: no CI watch
         self.ci = {}           # PR url -> {job_id, attempts, acted_at, fp, busy, ...} (saved)
         self.ci_next = {}      # PR url -> next time its checks may be read (memory only)
+        self.gh_rules = {}     # the cache of ci.Reads: required check names per repo and base branch (memory only)
         self.pr_seen = {}      # PR url -> (read at, ci.read() or None): one gh read per CI_EVERY (memory only)
         self.merge_next = {}   # job id -> next time its PRs are checked for a merge (memory only)
         self.recover_next = {}  # job id or manager-cap key -> next try (memory only)

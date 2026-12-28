@@ -4,6 +4,7 @@ import json
 import os
 
 from opsctl import gate
+from tests.fakes import RepoReads
 from tests.test_jobcli import Case, jobcli
 
 PR = "https://github.com/me/app/pull/4"
@@ -28,6 +29,7 @@ class GateCase(Case):
         super().setUp()
         self.prs = {PR: {"state": "OPEN", "head": HEAD, "checks": "SUCCESS"}}
         self.merges = []
+        self.repo = RepoReads()
         self.gh_fail = set()
         self.push_on_ready = False
         self.proof = proof_file(self.sd)  # added to `review --review` and `qa` calls that name none; None: not added
@@ -51,6 +53,9 @@ class GateCase(Case):
 
         def gh(a):
             a = list(a)
+            known = self.repo(a)
+            if known:
+                return known
             self.gh_calls.append(a)
             if a[:2] == ["pr", "view"] and a[2] in self.prs:
                 if a[-2:] == ["-q", ".state"]:

@@ -99,7 +99,7 @@ def main(argv, env=None, hub=None, out=None, gh=None):
     env = os.environ if env is None else env
     out = out or sys.stdout
     try:
-        return _run(argv, env, hub, out, gh or _gh)
+        return _run(argv, env, hub, out, ci.Reads(gh or _gh))
     except Refused as e:
         out.write("opsctl project: refused: %s\n" % e)
         return 2
@@ -399,12 +399,9 @@ def _gh_json(gh, argv):
 
 
 def pr_state(gh, pr):
-    """(ci.read of the PR, None), or (None, why it cannot be read)."""
-    view, err = _gh_json(gh, ci.view_argv(pr))
-    if err:
-        return None, err
+    """(ci.read of the PR with gh, a ci.Reads, None), or (None, why it cannot be read)."""
     try:
-        return ci.read(view), None
+        return gh.pr(pr), None
     except ValueError as e:
         return None, "%s: %s" % (pr, e)
 

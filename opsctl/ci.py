@@ -8,6 +8,7 @@ never a force). Design: docs/design.md, "CI of a job's PR".
 import json
 import subprocess
 import time
+from urllib.parse import quote
 
 VIEW_FIELDS = ("state,mergedAt,headRefName,headRefOid,baseRefName,isCrossRepository,isDraft,mergeable,statusCheckRollup,"
                "autoMergeRequest")
@@ -15,14 +16,12 @@ FAILED = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILU
 PASSED = {"SUCCESS", "SKIPPED", "NEUTRAL"}
 TIMEOUT = 20  # gh runs inside the listener's tick: a hung call must not hold the queue long
 TOKEN_TTL = 600
+RULES_TTL = 600  # one read of a base branch's rules per repo in this time
 
 
-def read(view):
-    """{open, merged, merged_at, cross, draft, head, branch, base, status: green|pending|red|conflict, failing: [{name, url}],
-    auto_merge}. Raises ValueError for anything that is not a PR view with a check list."""
-    if not isinstance(view, dict) or not isinstance(view.get("statusCheckRollup"), list):
-        raise ValueError("not a PR view with statusCheckRollup")
-    failing, pending = [], False
+def _checks(view):
+    """[{name, url, verdict, done, run}] of the view's check list; `run` is what a newer run of it replaces."""
+    out = []
     for c in view["statusCheckRollup"]:
         if not isinstance(c, dict):
             raise ValueError("bad check entry")
@@ -32,15 +31,40 @@ def read(view):
         else:
             name, url, verdict = c.get("name"), c.get("detailsUrl"), c.get("conclusion")
             done = c.get("status") == "COMPLETED"
-        if done and verdict in FAILED:
-            failing.append({"name": str(name or "?"), "url": str(url or "")})
-        elif not done or verdict not in PASSED:
-            pending = True
+        started = str(c.get("startedAt") or "")
+        out.append({"name": str(name or "?"), "url": str(url or ""), "verdict": verdict, "done": done,
+                    "run": (str(c.get("workflowName") or ""), str(name or "?")),
+                    "started": "" if started.startswith("0001-") else started})
+    return out
+
+
+def _newest(checks):
+    """The newest run of each check. One that has not started is the newest; of two equal ones the worse counts."""
+    out = {}
+    for c in sorted(checks, key=lambda c: (not c["done"] and not c["started"], c["started"], c["verdict"] != "SUCCESS")):
+        out[c["run"]] = c
+    return list(out.values())
+
+
+def read(view, required=()):
+    """{open, merged, merged_at, cross, draft, head, branch, base, status: green|pending|red|conflict, failing: [{name, url}],
+    waits, auto_merge}. Raises ValueError for anything that is not a PR view with a check list.
+    required: the check names the base branch requires. Then only the newest run of a check counts, and green needs a
+    SUCCESS of each: a missing, skipped or neutral one is in `waits` and reads pending. None: the names could not be
+    read, so nothing is green."""
+    if not isinstance(view, dict) or not isinstance(view.get("statusCheckRollup"), list):
+        raise ValueError("not a PR view with statusCheckRollup")
+    checks = _checks(view)
+    if required != ():
+        checks = [c for c in _newest(checks) if c["verdict"] != "CANCELLED" or c["name"] in (required or [c["name"]])]
+    failing = [c for c in checks if c["done"] and c["verdict"] in FAILED]
+    passed = {c["name"] for c in checks} - {c["name"] for c in checks if not c["done"] or c["verdict"] != "SUCCESS"}
+    waits = ["the required checks, which cannot be read"] if required is None else [n for n in required if n not in passed]
     if view.get("mergeable") == "CONFLICTING":
         status = "conflict"
     elif failing:
         status = "red"
-    elif pending:
+    elif waits or any(not c["done"] or c["verdict"] not in PASSED for c in checks):
         status = "pending"
     else:
         status = "green"
@@ -48,8 +72,67 @@ def read(view):
     return {"open": view.get("state") == "OPEN", "merged": merged, "merged_at": str(view.get("mergedAt") or ""),
             "cross": bool(view.get("isCrossRepository")), "draft": bool(view.get("isDraft")),
             "head": str(view.get("headRefOid") or ""), "branch": str(view.get("headRefName") or ""),
-            "base": str(view.get("baseRefName") or ""), "status": status, "failing": failing,
+            "base": str(view.get("baseRefName") or ""), "status": status,
+            "failing": [{"name": c["name"], "url": c["url"]} for c in failing], "waits": waits,
             "auto_merge": bool(view.get("autoMergeRequest"))}
+
+
+def verdict(st):
+    """The CI status of a read() in words, with the required checks that have no success yet."""
+    return st["status"] + (" (no success at the head yet: %s)" % ", ".join(st["waits"])
+                           if st["status"] == "pending" and st["waits"] else "")
+
+
+def argv_repo(argv):
+    """owner/name that a gh argv acts on: of its PR url, else of its `repos/<owner>/<name>/...` path; else None."""
+    from opsctl import agents
+    for a in map(str, argv):
+        if agents.PR_URL.fullmatch(a):
+            return agents.pr_repo(a)
+        if a.startswith("repos/"):
+            return "/".join(a.split("/")[1:3])
+    return None
+
+
+def rules_argv(repo, base):
+    return ["api", "repos/%s/rules/branches/%s?per_page=100" % (repo, quote(base, safe=""))]
+
+
+class Reads:
+    """gh (argv -> (rc, output)) with PR reads that know the base branch's required checks. rules: {(repo, base):
+    (expires, names)}, shared by a caller that lives longer than one read."""
+
+    def __init__(self, gh, rules=None):
+        self.gh, self.rules = gh, {} if rules is None else rules
+
+    def __call__(self, argv):
+        return self.gh(argv)
+
+    def required(self, repo, base):
+        """The check names the rulesets of repo require on base, () for none, None when they cannot be read."""
+        hit = self.rules.get((repo, base))
+        if hit and hit[0] > time.time():
+            return hit[1]
+        rc, out = self.gh(rules_argv(repo, base))
+        try:
+            rules = json.loads(out) if rc == 0 else None
+            if not isinstance(rules, list):
+                return None
+            names = tuple(sorted({c["context"] for r in rules if r["type"] == "required_status_checks"
+                                  for c in r["parameters"]["required_status_checks"]}))
+        except (ValueError, TypeError, KeyError):
+            return None
+        self.rules[(repo, base)] = (time.time() + RULES_TTL, names)
+        return names
+
+    def pr(self, pr):
+        """read() of the PR; ValueError says why it cannot be read."""
+        from opsctl import agents
+        rc, out = self.gh(view_argv(pr))
+        if rc != 0:
+            raise ValueError("gh rc %s: %s" % (rc, out))
+        view = json.loads(out)
+        return read(view, self.required(agents.pr_repo(pr), read(view)["base"]))
 
 
 def view_argv(pr):

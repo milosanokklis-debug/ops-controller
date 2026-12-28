@@ -398,6 +398,8 @@ class ProjectCli(unittest.TestCase):
                 return 0, json.dumps({"state": "MERGED" if merged else "OPEN", "mergedAt": "2026-12-19T00:00:00Z" if merged else None,
                                       "headRefOid": self.SHA, "statusCheckRollup": [
                                           {"name": "test", "status": "COMPLETED", "conclusion": "SUCCESS", "detailsUrl": "u"}]})
+            if argv[0] == "api":
+                return 0, "[]"
             if argv[:2] == ["repo", "view"]:
                 return 0, "main\n"
             if argv[:2] == ["run", "list"]:

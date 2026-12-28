@@ -377,10 +377,11 @@ def _gh(argv):
 
 def main(argv, env=None, hub=None, out=None, gh=None):
     """gh: argv -> (rc, stdout), for the PR checks (default: the gh CLI)."""
+    from opsctl import ci
     env = os.environ if env is None else env
     out = out or sys.stdout
     try:
-        return _run(argv, env, hub, out, gh or _gh)
+        return _run(argv, env, hub, out, ci.Reads(gh or _gh))
     except Refused as e:
         out.write("opsctl job: refused: %s\n" % e)
         return 2
@@ -1147,15 +1148,11 @@ def _not_local(hub, jid):
 
 
 def _pr_view(gh, pr):
-    """ci.read() of the PR (head sha, CI status, merged), or Refused when gh cannot read it."""
-    from opsctl import ci
-    rc, text = gh(ci.view_argv(pr))
-    if rc == 0:
-        try:
-            return ci.read(json.loads(text))
-        except ValueError:
-            pass
-    raise Refused("cannot read %s with gh (rc %s)" % (pr, rc))
+    """ci.read() of the PR (head sha, CI status, merged), or Refused when gh (a ci.Reads) cannot read it."""
+    try:
+        return gh.pr(pr)
+    except ValueError as e:
+        raise Refused("cannot read %s with gh (%s)" % (pr, _short(e)))
 
 
 def _own_pr(job, jid, pr, st, env):
@@ -1321,7 +1318,7 @@ def _post_chunks(hub, jid, title, text):
 def _qa_request(hub, jid, role, args, env, out):
     """The Builder asks QA Kevin to review its PRs at their heads: each its own draft PR, CI green and, for a critical
     job, the gate PASS there. The results go to $OPSCTL_STATE_DIR/qa/<job>/<sha>.md and to progress."""
-    from opsctl import settings
+    from opsctl import ci, settings
     j = _find(hub, jid)
     if j is None:
         raise Refused("job %s not found in this device's lane" % jid)
@@ -1347,7 +1344,7 @@ def _qa_request(hub, jid, role, args, env, out):
         if not (st["open"] and st["draft"]):
             raise Refused("%s is not an open draft: QA Kevin reviews a draft PR (`gh pr ready --undo %s`)" % (pr, pr))
         if st["status"] != "green":
-            raise Refused("CI of %s is %s: ask QA Kevin once it is green" % (pr, st["status"]))
+            raise Refused("CI of %s is %s: ask QA Kevin once it is green" % (pr, ci.verdict(st)))
         why = gate.check(j, pr, sha, proofs) if gate.mode(j) == "critical" else None
         if why:
             raise Refused("critical job: %s; record the gate at the head first" % why)
@@ -1604,6 +1601,7 @@ def _merge_prs(job, jid, prs, gh, env, hub, gated=True, qa_gated=False):
     The gate's and QA Kevin's proof records, and for a handoff with `Proof:` lines every proof, are checked at the
     heads with one read of the job's proofs (at most 300 rows) once every other check passes; its holds start with
     `proof: `, so the listener retries them at most hourly per held job, or when the job moves."""
+    from opsctl import ci
     held, to_merge, heads = [], [], {}
     for pr in prs:
         try:
@@ -1617,7 +1615,7 @@ def _merge_prs(job, jid, prs, gh, env, hub, gated=True, qa_gated=False):
         if why:
             held.append(why)
         elif not st["merged"] and st["status"] != "green":
-            held.append("CI of %s is %s" % (pr, st["status"]))
+            held.append("CI of %s is %s" % (pr, ci.verdict(st)))
         elif not st["merged"]:
             to_merge.append((pr, st["head"], st["draft"]))
     if not held:

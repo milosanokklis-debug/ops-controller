@@ -11,6 +11,33 @@ def git(cwd, *args):
     subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
 
 
+class RepoReads:
+    """What gh answers about a repo: the checks main requires, its greenlight.yml (None: no such file) and a PR's changed
+    files. A value of False makes that call fail. Calls: `reads`."""
+
+    def __init__(self):
+        self.required, self.greenlight, self.files, self.reads = [], None, [], []
+
+    def __call__(self, argv):
+        """(rc, output), or None for every other call."""
+        path = argv[1] if argv[0] == "api" and len(argv) > 1 else ""
+        if "/rules/branches/" in path:
+            said = self.required is not False and [{"type": "required_status_checks", "parameters": {
+                "required_status_checks": [{"context": c} for c in self.required]}}]
+        elif "/contents/.github/workflows/greenlight.yml" in path:
+            said = self.greenlight
+        elif "/files" in path:
+            said = self.files
+        else:
+            return None
+        self.reads.append(path)
+        if said is None:
+            return 1, "gh: Not Found (HTTP 404)"
+        if said is False:
+            return 1, "gh: HTTP 502"
+        return 0, said if isinstance(said, str) else json.dumps(said)
+
+
 def agent_of(cmd):
     """The agent a launch is for: its --agent, else ops-builder when the tools and denies are those of its table entry."""
     if "--agent" in cmd.argv:

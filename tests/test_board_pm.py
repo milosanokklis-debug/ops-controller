@@ -349,6 +349,53 @@ class Events:
         self.run_for(60)
         self.assertEqual([re.search(r"Event (message:\d+)", c.stdin)[1] for c, _ in self.pms()], ["message:9", "message:10"])
 
+    def message_events(self):
+        return [re.search(r"Event (message:\d+)", c.stdin)[1] for c, _ in self.pms()]
+
+    def both_messages_run(self):
+        for _ in range(3):
+            self.run_for(1900)
+            if self.pms():
+                self.end("pm")
+        self.assertEqual(self.message_events(), ["message:1", "message:2"])
+
+    def test_a_message_waits_while_only_the_one_before_it_failed_to_start(self):
+        self.waiting()
+        self.run_for(40)
+        prepare, failed = self.L.prepare, []
+
+        def once(job, role):
+            if not failed:
+                failed.append(role)
+                raise OSError("disk full")
+            return prepare(job, role)
+        self.L.prepare = once
+        for text in ("A before B", "No, B before A"):
+            self.w.owner_message(self.board, text)
+        self.run_for(120)
+        self.assertEqual((failed, self.pms()), (["pm"], []))
+        self.both_messages_run()
+
+    def test_a_message_waits_while_the_board_of_the_one_before_it_was_not_read(self):
+        if self.board in self.w.projects:
+            self.w.projects[self.board]["state"] = "paused"
+            self.L = self.pm_listener(standing_board_pm=True)
+        else:
+            self.closed(self.waiting(), "done")
+        read, failed = self.hub.board, []
+
+        def once(board):
+            if not failed:
+                failed.append(board)
+                raise HubError("down", 503)
+            return read(board)
+        self.hub.board = once
+        for text in ("A before B", "No, B before A"):
+            self.w.owner_message(self.board, text)
+        self.run_for(120)
+        self.assertEqual((failed, self.pms()), ([self.board], []))
+        self.both_messages_run()
+
     def test_a_run_starts_without_memory_when_the_chat_cannot_be_read(self):
         def down(board):
             raise HubError("down", 503)

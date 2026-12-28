@@ -500,6 +500,12 @@ class OwnerRunTest(PmCase):
                                      for repo in ("o/main", "o/side", "O/Side"))
                 self.assertNotEqual(main, side)
                 self.assertEqual(side, again)
+                event = self.said(board, "Fix the parser in both repos, the side one first")
+                side = self.done(*self.order(FIX, "--repo", "o/side"), board=board, event=event)
+                default = self.done(*self.order(FIX), board=board, event=event)
+                self.assertNotEqual(side, default)
+                self.assertEqual(self.w.jobs[default.split()[-1]]["repo"], "o/main")
+                self.assertEqual(self.done(*self.order(FIX, "--repo", "o/main"), board=board, event=event), default)
 
     def test_at_most_five_new_jobs_per_message(self):
         for board, _ in self.boards():

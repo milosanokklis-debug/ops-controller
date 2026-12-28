@@ -691,15 +691,16 @@ carry it out (`opsctl/ref_delete.py`):
    empty repo must get the approved commit from it and pass `git fsck`.
 3. It asks the hub once more whether the approval still runs, pushes the deletion of that one ref with a lease on the
    approved object, reads the ref back and reports the backup's path and sha256. Any failure before the push deletes
-   nothing.
+   nothing. The backup goes again when GitHub still has the ref at the approved object.
 
-A run whose result the hub does not have leaves a `.run` file there. The listener starts it again at its start and every
-10 minutes, for 7 days: a ref that is gone with a good backup is a success, one without a backup a failure, and a request
-that has ended is never pushed. `<state dir>/removed-commits` lists the commits that went. The cleaner and the sweep of
-every instance of this OS user keep a branch that holds a listed commit and never tag it. Limits: that list and the
-backup are on this device only, so another device with an old clone could push the commit again; the backup holds the
-private text, so nothing copies it to the hub, a PR or an attachment, and nothing removes it; GitHub may still show the
-commit to anyone with its link, so a leaked secret must still be replaced.
+A run whose result the hub does not have leaves a `.run` file there. The listener starts it again when it starts itself
+and with the next command it claims, for 7 days and never by a timer (each time 3 or 4 hub reads and one clone): a ref
+that is gone with a good backup is a success, one without a backup a failure, and a request that has ended is never
+pushed. `<state dir>/removed-commits` lists the commits that went. The cleaner and the sweep of every instance of this
+OS user keep a branch that holds a listed commit and never tag it. Limits: that list and the backup are on this device
+only, so another device with an old clone could push the commit again; the backup holds the private text, so nothing
+copies it to the hub, a PR or an attachment, and nothing removes it after a deletion; GitHub may still show the commit
+to anyone with its link, so a leaked secret must still be replaced.
 
 **Credential.** For the website's access token (`planner-access`) and the key of an MCP server attached to this lane.
 1. The owner presses the button on a connection row; the hub creates a `credential` command for that device.

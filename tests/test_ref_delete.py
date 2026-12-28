@@ -464,7 +464,7 @@ class ListenerTest(ListenerCase):
         return [a[a.index("branch-repair"):] for a in argvs]
 
     def test_a_run_without_a_result_starts_again_at_start_and_with_a_claimed_command_only(self):
-        """No timer: a leftover costs one run (3 hub reads, one clone) per listener start and per claimed command."""
+        """No timer: a leftover costs one run (3 or 4 hub reads, one clone) per listener start and per claimed command."""
         self.leftover("%s@%s.run" % (RID, CMD))
         self.launcher.add(*[FakeHandle(rc=0) for _ in range(60)])
         again = ["branch-repair", "--command", CMD, "--repair", RID]

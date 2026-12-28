@@ -6,7 +6,7 @@ checks that an empty repo gets the commit back from it. That backup is on this d
 nothing copies it. The commits that go are listed in <state dir>/removed-commits, and the cleaner and the sweep never
 put a listed one back on GitHub under a deleted/ tag.
 A <repair>@<command>.run file next to the backups stands for a run whose result the hub does not have yet; the
-listener starts it again (opsctl/listen/updates.py).
+listener starts it again when it starts itself and with the next command it claims (opsctl/listen/updates.py).
 """
 import contextlib
 import fcntl
@@ -165,19 +165,23 @@ def delete(facts, env, url, may_push):
             if c.out("rev-parse", "--verify", ref + "^{commit}") != commit:
                 raise Refused("it does not lead to the approved commit %s" % commit[:12])
             sha = save_backup(c, path, ref, tip, commit)
-            if not may_push():
-                raise Refused("the approval is over; nothing was deleted")
-            if not c.is_ancestor(commit, "HEAD"):  # what stays on the default branch is not removed
-                remember(sd, [commit] + c.out("rev-list", commit, "--not", "--exclude=" + ref, "--all").split())
-            unsure = True
-            _, _, err = c.git("push", "-q", "--force-with-lease=%s:%s" % (ref, tip), "origin", ":" + ref)
-            now = remote_ref(c, ref)
-            unsure = False
+            try:
+                if not may_push():
+                    raise Refused("the approval is over; nothing was deleted")
+                if not c.is_ancestor(commit, "HEAD"):  # what stays on the default branch is not removed
+                    remember(sd, [commit] + c.out("rev-list", commit, "--not", "--exclude=" + ref, "--all").split())
+                unsure = True
+                _, _, err = c.git("push", "-q", "--force-with-lease=%s:%s" % (ref, tip), "origin", ":" + ref)
+                now = remote_ref(c, ref)
+                unsure = False
+            finally:
+                if now == tip and not unsure:  # GitHub still has it all, and the backup may hold the private text
+                    os.remove(path)
             if now is None:
                 return done(sha)
             if now == tip:
                 raise Refused("GitHub refused the deletion: %s" % err)
-            raise Outdated("it is at %s now" % now[:12])
+            raise Outdated("it is at %s now; a backup of %s stays at %s" % (now[:12], tip[:12], path))
     except Outdated as e:
         return "outdated", str(e), {}
     except ERRORS as e:

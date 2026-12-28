@@ -34,9 +34,15 @@ class StagesMixin:
     def _relaunch(self, jid, s, job, now, answered=(), note=None, fail_job=True):
         """Resume the slot's session when it exists here, else start a fresh one from the progress log and branch.
         The Qualifier always starts fresh. A session started from the role table goes on from it, whatever the project's
-        mode or the table says now. fail_job: a failed launch completes the job failed (see launch)."""
+        mode or the table says now; only a Qualifier's job that moved to another board starts as that board's. fail_job: a failed launch completes the job failed (see launch)."""
         role, sid = s["role"], s.get("session_id")
         source = {k: True for k in ("managed", "table") if s.get(k)}
+        if role == "qualifier" and s.get("project", job.get("project_id")) != job.get("project_id"):
+            try:
+                source = {"managed": True} if self._in_managed(role, job, now) else {}
+            except HubError as e:
+                self.log("job %s: moved to project %s, which cannot be read: not started yet: %s" % (jid, job["project_id"], e))
+                return
         extra = ("## Why you are running again (from the listener)\n%s" % note) if note else None
         seen = list(s.get("seen_q") or []) + [q.get("id") for q in answered]
         if role == "qualifier":
@@ -486,6 +492,8 @@ class StagesMixin:
                            "log": getattr(h, "out_path", None), "seen_q": [q.get("id") for q in _answered(job)]}
         if chat:
             self.slots[jid]["chat"] = True
+        if role == "qualifier":
+            self.slots[jid]["project"] = job.get("project_id")
         self.slots[jid].update(source)
         self._run_row(role, jid, self.slots[jid]["log"], now, agent=self.slots[jid]["agent"])
         try:
@@ -507,6 +515,10 @@ class StagesMixin:
         except HubError:
             pass
 
+    def _in_managed(self, role, job, now):
+        """True when the job runs its role from the role table because its project is AI-managed; HubError when not known."""
+        return bool(agents.table_entry(role, job, managed=True)) and managed.mode(self, job, now) == "managed"
+
     def start_stage(self, jid, role, job, now):
         """Start the job's stage agent. A role of the role table needs the project's mode: while that cannot be read
         nothing starts and the job is held for the next poll (never held: a Qualifier or a local-builder, whose lease
@@ -516,7 +528,7 @@ class StagesMixin:
             self._refuse_builder(jid, job, gap)
             return None
         try:
-            in_managed = bool(agents.table_entry(role, job, managed=True)) and managed.mode(self, job, now) == "managed"
+            in_managed = self._in_managed(role, job, now)
         except HubError as e:
             self.log("job %s: project %s not read, so its mode is unknown and the %s is not started: %s"
                      % (jid, job["project_id"], role, e))

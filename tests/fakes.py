@@ -12,9 +12,13 @@ def git(cwd, *args):
 
 
 def agent_of(cmd):
-    """The agent a launch is for: its --agent, else ops-builder when the tools and denies are those of its table entry."""
+    """The agent a launch is for: its --agent, else the managed planning role whose task opens the prompt, else ops-builder
+    when the tools and denies are those of its table entry."""
     if "--agent" in cmd.argv:
         return cmd.argv[cmd.argv.index("--agent") + 1]
+    planner = next((r for r in agents.MANAGED_QUALIFIERS.values() if cmd.stdin.startswith(agents.TABLE[r]["task"])), None)
+    if planner:
+        return planner
     entry = agents.TABLE["ops-builder"]
     if cmd.argv[cmd.argv.index("--tools") + 1] != ",".join(entry["tools"]) or not set(entry["deny"]) <= set(cmd.argv):
         raise AssertionError("no agent and not the ops-builder entry: %r" % (cmd.argv,))

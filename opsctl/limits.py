@@ -25,7 +25,7 @@ KEYS = {  # key: (default, plain words); the hub's src/limits.ts holds the same 
     "clear_flag": (ALLOW, "clearing a devops or stalled flag"),
 }
 ACTION_KEYS = {"answer": "answer", "approve": "approve", "priority": "priority", "retry": "retry", "restart": "restart",
-               "new-job": "new_job", "put-sections": "sections", "put-doc": "doc", "search-limit": "search_limit",
+               "new-job": "new_job", "put-sections": "sections", "move": "sections", "cancel": "sections", "put-doc": "doc", "search-limit": "search_limit",
                "clear-flag": "clear_flag"}
 RULE_KEYS = {"spending money": "money", "publishing or messaging anyone": "publish", "secrets or accounts": "secrets",
              "deleting data": "delete_data", "changing what the job is for": "goal"}

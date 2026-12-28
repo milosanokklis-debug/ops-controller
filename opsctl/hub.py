@@ -410,6 +410,10 @@ class CliHub:
     def set_priority(self, job_id, priority):
         return self._ok("POST", "/jobs/%s/priority" % _jid(job_id), {"priority": priority})[1]
 
+    def move_job(self, job_id, board_id):
+        """v3.103: to another board of the lane; 409 for a project's plan or section job, 403 where the owner must approve."""
+        return self._ok("POST", "/jobs/%s/board" % _jid(job_id), {"board_id": board_id})[1]
+
     def retry_job(self, job_id, note):
         return self._ok("POST", "/jobs/%s/retry" % _jid(job_id), {"note": _cap(note, MAX_NOTE)})[1]
 

@@ -565,7 +565,7 @@ class StandingEvents(Events, PmCase):
 
 class ManagedEvents(ManagedProject, Events, PmCase):
     standing = False  # the setting is about standing boards only
-    qualifier = "project-qualifier"
+    qualifier = "job-planner"
 
     def carrier(self, jid):
         return self.plan

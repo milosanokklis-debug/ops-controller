@@ -156,9 +156,36 @@ class Start(TaskmasterCase):
 
     def test_a_project_that_cannot_be_read_gives_the_check_back(self):
         self.project()
-        with mock.patch.object(self.hub, "get_project", side_effect=HubError(503, "down")):
+        with mock.patch.object(self.hub, "get_project", side_effect=HubError("down", 503)):
             self.run_for(5)
         self.assertEqual((self.launcher.launched, self.w.checks[0]["state"]), ([], "waiting"))
+
+    def test_a_hub_that_cannot_be_read_uses_up_no_try_of_the_check(self):
+        self.project()
+        for read in ("get_project", "job"):
+            with self.subTest(read=read), mock.patch.object(self.hub, read, side_effect=HubError("down", 503)):
+                self.run_for(3 * H)
+                self.assertEqual((self.launcher.launched, self.w.checks[0]["state"], self.w.checks[0]["tries"]), ([], "waiting", 0))
+
+    def test_a_check_the_hub_could_not_take_back_at_once_still_uses_up_no_try(self):
+        self.project()
+        down = HubError("down", 503)
+        with mock.patch.object(self.hub, "get_project", side_effect=down):
+            with mock.patch.object(self.hub, "release_check", side_effect=down):
+                self.run_for(5)
+            self.run_for(60)
+        self.assertEqual((self.w.checks[0]["state"], self.w.checks[0]["tries"]), ("waiting", 0))
+
+    def test_a_job_the_hub_does_not_know_uses_up_a_try(self):
+        self.project()
+        with mock.patch.object(self.hub, "get_project", side_effect=HubError("no such project", 404)):
+            self.run_for(5)
+        self.assertEqual(self.w.checks[0]["tries"], 1)
+
+    def test_an_old_reading_of_the_mode_does_not_decide_what_the_check_covers(self):
+        jid, prs = self.project(state="done")
+        self.L.project_modes[self.w.jobs[jid]["project_id"]] = (self.w.now - 601, "classic")
+        self.assertEqual(sorted(self.looked_at()[0]), prs)
 
     def test_a_job_still_not_live_after_a_day_runs_with_the_reasons_for_check_result(self):
         why = "https://github.com/me/app/pull/1 is merged as abc but not live: def runs"

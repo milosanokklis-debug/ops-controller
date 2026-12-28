@@ -10,7 +10,7 @@ API: `opsctl docs api` (ops-hub's `docs/api.md`; it says so when that is not ava
 - Lane console: the owner's session for one lane; creates, approves and answers jobs on the owner's behalf.
 - Concierge: the owner's session above the lanes; does the same in every lane and passes messages to lane consoles.
 - BigBossSteven: answers Builder questions and, for `auto`-drive jobs, the Qualifier's first.
-- Qualifier: reads the repos, asks the owner, stores the handoff, brief, Builder, tier and mode.
+- Qualifier (in an AI-managed project the Job-planner): reads the repos, asks the owner, stores the handoff, brief, Builder, tier and mode.
 - Builder: builds the approved handoff test first and opens the PR. A local-builder works on the PC with no PR.
 - Verifier: in critical mode, an independent check of the branch at the PR head.
 - QA Kevin: the final reviewer of a PR, when the job requires him.

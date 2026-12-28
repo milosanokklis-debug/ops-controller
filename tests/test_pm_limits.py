@@ -79,6 +79,9 @@ class PlannerPromptTest(Case):
         self.run_for(5)
         section = self.prompt().split(MARK)[1]
         self.assertIn("no context files", section)
+        self.assertIn('store the draft `{"rules": {}}`', section)
+        self.assertIn("opsctl project put-limits --file", section)
+        self.assertNotIn("store no list", section)
         ask, allow = [next(l for l in section.splitlines() if l.startswith("- `%s`" % word)) for word in ("ask", "allow")]
         for key in ASK:
             self.assertIn("`%s`" % key, ask)
@@ -214,6 +217,40 @@ class PutLimitsTest(unittest.TestCase):
             self.assertEqual(rc, 2, out)
             self.assertIn("managed", out)
         self.assertEqual((self.hub.writes(), self.draft()), ([], None))
+
+    def test_a_draft_that_keeps_every_default_is_stored(self):
+        rc, out = self.put({"rules": {}})
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.draft(), {"rules": {}, "notes": []})
+
+    def goal(self, text="People find a date in one look.", role="qualifier", job="plan"):
+        out = io.StringIO()
+        rc = projectcli.main(["put-goal", "--text", text], env={"OPSCTL_ROLE": role, "OPSCTL_JOB_ID": self.jobs[job]},
+                             hub=self.hub, out=out)
+        return rc, out.getvalue()
+
+    def test_the_planner_stores_the_goal(self):
+        rc, out = self.goal()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.hub.writes(), [("put_project_goal", (self.pid, "People find a date in one look."), {})])
+        self.assertEqual(self.w.projects[self.pid]["goal"], "People find a date in one look.")
+
+    def test_only_the_planner_of_a_managed_project_stores_the_goal(self):
+        for role, job in (("manager", "plan"), ("pm", "plan"), ("scribe", "plan"), ("qualifier", "section"),
+                          ("qualifier", "change"), ("builder", "change")):
+            self.assertEqual(self.goal(role=role, job=job)[0], 2, (role, job))
+        for mode in ("classic", None):
+            self.w.projects[self.pid]["mode"] = mode
+            rc, out = self.goal()
+            self.assertEqual(rc, 2, out)
+            self.assertIn("managed", out)
+        self.assertEqual(self.hub.writes(), [])
+
+    def test_a_started_project_keeps_its_goal(self):
+        self.w.projects[self.pid]["state"] = "active"
+        rc, out = self.goal()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("only while the project is planning", out)
 
     def test_a_hub_without_the_fields_is_named_too_old(self):
         del self.w.projects[self.pid]["limits_draft"]

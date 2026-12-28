@@ -79,12 +79,17 @@ skills (`skills/<name>/`, e.g. `ui-stages`) are copied to `~/.claude/skills/<nam
 skill needs no setup change; `opsctl update` runs both steps (`opsctl setup --no-pull`).
 
 ### The role table: managed projects and moved classic agents
-A job of an AI-managed project (hub project mode `managed`) starts its Builder without `--agent`: plain Claude Code with
-the role's task and permissions from `opsctl/roles.json`, checked by `opsctl/roles.py` when opsctl starts. How to add a
+A job of an AI-managed project (hub project mode `managed`) starts its Builder and its planning role without `--agent`:
+plain Claude Code with the role's task and permissions from `opsctl/roles.json`, checked by `opsctl/roles.py` when opsctl starts. How to add a
 role, and what no entry can switch off: `docs/plans/minimal-instructions.md`, "Base Claude and the role table".
 `start_stage()` reads the project's mode once per poll and project. When that read fails nothing starts: the job is held
-and the next poll tries again, and a `local-builder`, which is never held, lets its lease lapse so that the hub offers it
-again. A session resumes the way it started (the slot's `managed` mark), also when the project's mode changes meanwhile.
+and the next poll tries again, and a `local-builder` or a Qualifier, which is never held, lets its lease lapse so that the
+hub offers it again. A session resumes the way it started (the slot's `managed` mark), also when the project's mode changes
+meanwhile; only a Qualifier's job that moved to another board starts as that board's (the slot's `project`).
+The Qualifier slot runs `managed-planner` on the plan job (page `opsctl docs planner`: goal, plan, limits and cost stored
+first, one approval with Start project) and `job-planner` on a section or change job (`opsctl docs job-planner`: does it help
+the goal, then the handoff). Hub role, `OPSCTL_ROLE`, agent name and denies stay those of the classic ones. Standing boards
+and classic projects keep their agent files.
 An entry whose key is an agent's name and whose `modes` has `classic` does the same for that agent's jobs everywhere
 else (slot mark `table`): `ops-builder` now, which reads its procedures with `opsctl docs builder`. Setting `modes` back
 to `[]` starts its agent file again. Every other agent starts its agent file as before; how to move one, and the
@@ -108,6 +113,9 @@ Role `pm` in the role table, for an AI-managed project (`mode: managed`) and for
   board. While it waits or lasts, BigBossSteven and Devops do not start on that event; what it leaves goes to them.
 - Today's path stays for `NOT_ACHIEVED`, a plan job, a question or HELPMEE only the owner decides, a flag the PM itself
   gave to Devops, and every event while the project's usage cap or a login hold is on. Mode unreadable: nothing starts.
+- A Job-planner's `Does not fit:` and `More jobs:` questions are events like any other question. `opsctl pm move` puts a job
+  on another board, `opsctl pm cancel` ends one that the plan or a PM started; both are held to the limit `sections`. In a
+  run of an owner message `cancel` ends any job but the plan job, and that message is the yes to it.
 - `opsctl pm` checks `limits.above` before it acts and writes a `manager:` line with the reason. A standing board has no
   stored limits: the defaults hold and only the repos of the event's job are its own.
 - At most `PM_RUNS` (20) runs per board and UTC day, then one HELPMEE `PM limit: ...` that day. A project's events and
@@ -118,8 +126,9 @@ Role `pm` in the role table, for an AI-managed project (`mode: managed`) and for
   as data, each item marked `owner (message <seq>)` or `PM's own note`; an owner run also has the chat and the results
   (`manager:` lines) of earlier runs. Owner messages start before the board's other events.
 - An owner run is one whose `OPSCTL_PM_EVENT` names an owner message in this board's chat; opsctl checks that at the hub.
-  Only it may `reply`, `cancel` and change an owner's memory item, and its message is the yes to a `priority` or `new_job` limit that says ask. Its jobs
-  have the key `chat:<board>:<seq>:<n>`, at most 5, outside the hub's 3 `pm:` jobs a day.
+  Only it may `reply`, cancel a job of a person and change an owner's memory item, and its message is the yes to a
+  `priority` or `new_job` limit that says ask. Its jobs have the key `chat:<board>:<seq>:<n>`, at most 5, outside the
+  hub's 3 `pm:` jobs a day; an event run cannot cancel them.
 - A message to a board with no job known here reads the board once: a project's plan job, whatever the project's state, or
   the standing board's newest job. Without a job it gets one fixed reply and stays unread until there is one.
 - Hub reads: the lane's unread messages once per full job list, one GET when a job leaves the open list, one board view
@@ -515,7 +524,8 @@ agent by `project_role` (`agents.PROJECT_QUALIFIERS`); both keep the `qualifier`
 - anything else: `qualifier`, unchanged.
 
 `opsctl project` (opsctl/projectcli.py) resolves the project from the caller's own job (`OPSCTL_JOB_ID`), never from
-an argument, and allows per role and `project_role` only: qualifier on plan show, doc, put-doc, put-sections, start-sections, put-limits;
+an argument, and allows per role and `project_role` only: qualifier on plan show, doc, put-doc, put-sections, start-sections,
+and in an AI-managed project put-goal and put-limits;
 qualifier on section or change show, doc; scribe show, doc, put-doc, change; manager on plan show, doc, put-doc,
 put-sections, change, new-job, retry, escalate.
 
@@ -557,7 +567,7 @@ retry sections, edit sections) and its own triggers and limits.
   plan job) for money, logins or secrets, physical steps, a section at 3 tries, the `manager_limit`, and every
   PLAN-drive decision.
 - PM limits (AI-managed projects, hub contract v3.108, opsctl/limits.py): `limits` on the project says `allow` or `ask`
-  per key; a missing key has its default (`limits.KEYS`). The planner drafts the list from `config.context_files` and
+  per key; a missing key has its default (`limits.KEYS`). The planner drafts the list from `config.context_files` (no files: `{"rules": {}}`) and
   stores it with `opsctl project put-limits`; Start project approves it. A note that repeats a line or 6 words in a row
   of a context file is refused, so the files' text stays on the PC. Before a manager command writes, `limits.above`
   checks its own key, then the owner rules (opsctl/rules.py), the doc's `## Goal` and the repos. Above a limit nothing

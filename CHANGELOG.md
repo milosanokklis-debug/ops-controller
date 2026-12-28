@@ -5,9 +5,16 @@
   reply (`opsctl pm reply`), and can change a priority, start up to 5 jobs per message or stop a job because the owner
   asked. Decisions, preferences and open points are kept (`opsctl pm remember`, `forget`) and are in the prompt of every
   later run on that board; a chat run also sees what the earlier runs did. A new goal or limit is only proposed: the owner
-  saves it. A run started by anything else can neither reply nor cancel, and all other limits hold as before. A message to
-  a project that is planning, paused or done now starts a run too (#701), and a board without jobs gets one fixed reply.
-  Needs hub v3.113; without it runs start as before, without memory (job 7f22144a).
+  saves it. A run started by anything else cannot reply and cancels only a job that the plan or a PM started, never one
+  the owner asked for; all other limits hold as before. A message to a project that is planning, paused or done now starts
+  a run too (#701), and a board without jobs gets one fixed reply. Needs hub v3.113; without it runs start as before,
+  without memory (job 7f22144a).
+- An AI-managed project is planned for one approval: its planner stores the goal, the plan with its first jobs, the PM limits
+  and the expected cost, shows all four together, and Start project approves them. Each job of the project then goes to a
+  Job-planner, which checks that it helps the goal before it writes the handoff. A job that does not fit, or a goal that
+  needs more jobs, becomes a question to the PM, which can now move a job to another board or cancel one that the plan or a
+  PM started (`opsctl pm move|cancel`); a job a person wrote stays the owner's to cancel. Classic projects and standing
+  boards keep their Qualifier and planner (job 1884218d).
 - The Builder of an AI-managed project works within limits that code holds. It opens its PR with the new
   `opsctl job pr-open`, one per repo and job; a second one is refused there and at review, qa-request and done. A job may
   run 300 `gh` commands, 5 CI starts and 10 remote D1 commands; the next is refused with a message, and the project's

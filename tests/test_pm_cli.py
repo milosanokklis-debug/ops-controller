@@ -141,6 +141,54 @@ class PowersTest(PmCase):
                 self.assertEqual(self.w.jobs[jid]["priority"], 0)
                 self.assertEqual(self.log(board), ["manager: priority: %s (job %s to 0)" % (WHY, jid)])
 
+    def test_move_to_another_board(self):
+        for (board, jid), to in zip(self.boards(), (STANDING, self.pid)):
+            with self.subTest(board=board):
+                self.hub.sent.clear()
+                self.done("move", "--job", jid, "--to", to, "--why", WHY, board=board)
+                self.assertEqual([c for c in self.hub.sent if c[0] == "move_job"], [("move_job", (jid, to), {})])
+                self.assertEqual(len(self.writes()), 2)  # the move and its log entry
+                self.assertEqual(self.log(board), ["manager: move: %s (job %s to %s)" % (WHY, jid, to)])
+
+    def test_a_move_the_hub_refuses_shows_its_reason_and_is_not_logged(self):
+        jid = self.in_project(role="section")
+        rc, out = self.run_("move", "--job", jid, "--to", STANDING, "--why", WHY)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("a project's section job stays on its project", out)
+        self.assertEqual(self.log(), [])
+
+    def test_cancel_of_a_job_the_hub_or_the_pm_made(self):
+        for board, key in ((self.pid, "project:%s:section:a:1" % self.pid), (self.pid, "project:%s:job:pm:failed:x" % self.pid),
+                           (STANDING, "pm:%s:failed:x" % STANDING)):
+            with self.subTest(key=key):
+                jid = (self.in_project if board == self.pid else self.on_board)(idempotency_key=key)
+                before = len(self.log(board))
+                self.hub.sent.clear()
+                self.done("cancel", "--job", jid, "--why", WHY, board=board)
+                self.assertEqual(self.w.jobs[jid]["state"], "cancelled")
+                self.assertEqual(len(self.writes()), 2)
+                self.assertEqual([c for c in self.hub.sent if c[0] == "cancel_job"], [("cancel_job", (jid, "PM: " + WHY), {})])
+                self.assertEqual(self.log(board)[before:], ["manager: cancel: %s (job %s)" % (WHY, jid)])
+
+    def test_cancel_of_a_persons_job_or_the_plan_job_is_the_owners(self):
+        for board, key in ((self.pid, None), (self.pid, "project:%s:job:console-1" % self.pid), (self.pid, "project:%s:plan" % self.pid),
+                           (STANDING, None), (STANDING, "console-1")):
+            with self.subTest(board=board, key=key):
+                jid = (self.in_project if board == self.pid else self.on_board)(idempotency_key=key)
+                self.assertIn("escalate", self.refused("cancel", "--job", jid, "--why", WHY, board=board))
+                self.assertEqual(self.w.jobs[jid]["state"], "building")
+
+    def test_cancel_of_a_closed_job_is_refused(self):
+        for state in ("done", "failed", "dead", "cancelled"):
+            jid = self.on_board(state=state, idempotency_key="pm:x:" + state)
+            self.assertIn(state, self.refused("cancel", "--job", jid, "--why", WHY, board=STANDING))
+
+    def test_one_new_job_per_question(self):
+        argv = self.new_job(fault="question:q7")
+        first, second = (self.done(*argv).split()[-1] for _ in range(2))
+        self.assertEqual(first, second)
+        self.assertEqual(self.w.jobs[first]["idempotency_key"], "pm:question:q7")
+
     def test_retry_of_a_failed_or_dead_job(self):
         for board, jid in self.boards():
             for n, state in enumerate(("failed", "dead")):
@@ -343,6 +391,7 @@ class LimitsTest(PmCase):
         jid = self.in_project()
         failed = self.in_project(state="failed")
         waiting = self.in_project(state="awaiting_approval")
+        section = self.in_project(role="section", idempotency_key="project:%s:section:a:1" % self.pid)
         self.w._set_flag(jid, "devops", "x", "device:d1")
         qid = self.question(jid)
         why = ("--why", WHY)
@@ -352,9 +401,11 @@ class LimitsTest(PmCase):
                 ("priority", ("priority", "--job", jid, "--to", "1", *why), self.plan),
                 ("retry", ("retry", "--job", failed, *why), self.plan),
                 ("restart", ("restart", "--job", jid, *why), self.plan),
+                ("sections", ("move", "--job", jid, "--to", STANDING, *why), self.plan),
+                ("sections", ("cancel", "--job", section, *why), self.plan),
                 ("new_job", self.new_job(), self.plan),
                 ("clear_flag", ("clear-flag", "--job", jid, "--kind", "devops", *why), self.plan)):
-            with self.subTest(key=key):
+            with self.subTest(argv[0], key=key):
                 self.asks(key)
                 self.assert_stopped(self.pid, key, *argv, flag_job=flag_job)
                 self.assertFalse(os.path.exists(os.path.join(self.state, "requests")))
@@ -481,6 +532,16 @@ class OwnerRunTest(PmCase):
                     self.w.jobs[jid]["state"] = state
                     self.assertIn(state, self.refused("cancel", "--job", jid, "--why", WHY, board=board, event=event))
 
+    def test_the_owner_stops_a_job_whoever_started_it_and_an_event_run_none_the_owner_asked_for(self):
+        self.p["limits"] = {"version": 4, "rules": {"sections": "ask"}, "notes": []}
+        for board, _ in self.boards():
+            with self.subTest(board=board):
+                event = self.said(board, "Fix the parser")
+                jid = self.done(*self.order(), board=board, event=event).split()[-1]
+                self.assertIn("only the owner cancels it", self.refused("cancel", "--job", jid, "--why", WHY, board=board))
+                self.done("cancel", "--job", jid, "--why", WHY, board=board, event=self.said(board, "Stop it"))
+                self.assertEqual((self.w.jobs[jid]["state"], self.helpmees()), ("cancelled", []))
+
     def test_the_projects_plan_job_is_never_cancelled(self):
         self.assertIn("plan", self.refused("cancel", "--job", self.plan, "--why", WHY, event=self.said(self.pid)))
 
@@ -498,6 +559,15 @@ class OwnerRunTest(PmCase):
                 self.assertEqual([self.w.jobs[o.split()[-1]]["idempotency_key"] for o in (first, other)],
                                  ["chat:%s:%s:%d" % (board, event[8:], n) for n in (1, 2)])
                 self.assertNotIn(self.w.jobs[other.split()[-1]]["state"], ("draft",))
+
+    def test_a_draft_left_by_other_work_of_the_same_message_stays_a_draft(self):
+        submit, event = self.hub.submit_job, self.said(STANDING, "Fix the parser and the docs")
+        self.hub.submit_job = lambda jid: (_ for _ in ()).throw(HubError("down", 503))
+        self.assertEqual(self.run_(*self.order(), "--why", WHY, board=STANDING, event=event)[0], 1)
+        self.hub.submit_job = submit
+        docs = self.done(*self.order("Write the docs", title="Write the docs"), board=STANDING, event=event).split()[-1]
+        left = next(j for j in self.w.jobs.values() if (j.get("idempotency_key") or "").endswith(event[7:] + ":1"))
+        self.assertEqual((left["state"], self.w.jobs[docs]["idempotency_key"][-2:]), ("draft", ":2"))
 
     def test_the_same_title_in_another_repo_is_another_job(self):
         self.w.jobs[self.event]["related_repos"] = ["o/side"]
@@ -558,19 +628,20 @@ class OwnerRunTest(PmCase):
     def orders(self, jid):
         return [("reply", "--text-file", self.file("Yes")), ("cancel", "--job", jid)]
 
-    def test_an_event_run_may_neither_reply_nor_cancel(self):
+    def test_an_event_run_may_neither_reply_nor_cancel_a_persons_job(self):
         for board, jid in self.boards():
             self.said(board)
-            for event in ("failed:x", "", "message:", "message:1 ", "message:0"):
+            for event in ("failed:x", "", "message:", "message:1 "):
                 for argv in self.orders(jid):
                     with self.subTest(board=board, event=event, action=argv[0]):
-                        self.assertIn("owner's message", self.refused(*argv, "--why", WHY, board=board, event=event))
+                        self.assertIn({"reply": "owner's message", "cancel": "only the owner cancels it"}[argv[0]],
+                                      self.refused(*argv, "--why", WHY, board=board, event=event))
             self.assertIn("--fault", self.refused(*self.order(), board=board))
 
     def test_a_message_of_another_board_or_none_starts_no_owner_run(self):
         pm_note = "message:%d" % self.w.board_entry(STANDING, "log", "x", "device:d1")["seq"]
         for board, jid in self.boards():
-            for event in (self.said("hub-fixes"), "message:99", pm_note):
+            for event in (self.said("hub-fixes"), "message:0", "message:99", pm_note):
                 for argv in self.orders(jid) + [("priority", "--job", jid, "--to", "0"), self.order()[:-2],
                                                 ("remember", "--kind", "open", "--text", "x")]:
                     with self.subTest(board=board, event=event, action=argv[0]):
@@ -767,6 +838,8 @@ class HubCallsTest(unittest.TestCase):
             hub.approve_job("j1")
             hub.submit_job("j1")
             hub.set_priority("j1", 0)
+            hub.move_job("j1", "general-work")
+            hub.put_project_goal("p1", "People find a date")
             hub.retry_job("j1", "why")
             hub.board("general-work")
             hub.log_board("general-work", "manager: x", "j1")
@@ -775,7 +848,9 @@ class HubCallsTest(unittest.TestCase):
             hub.read_board_message(7)
             self.assertEqual([(c[1], c[2], json.loads(c[3]) if len(c) > 3 else None) for c in fake.calls()], [
                 ("POST", "/jobs/j1/approve", {}), ("POST", "/jobs/j1/submit", {}),
-                ("POST", "/jobs/j1/priority", {"priority": 0}), ("POST", "/jobs/j1/retry", {"note": "why"}),
+                ("POST", "/jobs/j1/priority", {"priority": 0}),
+                ("POST", "/jobs/j1/board", {"board_id": "general-work"}),
+                ("PATCH", "/projects/p1", {"goal": "People find a date"}), ("POST", "/jobs/j1/retry", {"note": "why"}),
                 ("GET", "/boards/general-work", None),
                 ("POST", "/boards/general-work/log", {"text": "manager: x", "job_id": "j1"}),
                 ("POST", "/boards/general-work/log", {"text": "manager: x"}),

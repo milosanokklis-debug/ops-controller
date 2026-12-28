@@ -4,7 +4,7 @@ The listener names the board in OPSCTL_BOARD_ID; OPSCTL_JOB_ID is the project's 
 of the event, and gets the HELPMEEs. Every action needs --why, is held to the board's limits first (opsctl/limits.py) and
 is logged as `manager: <action>: <why>` in the project's changes or the board's log (hub contract v3.109).
 OPSCTL_PM_EVENT names the event of the run. An owner run is one whose event is an owner message in this board's chat (hub
-contract v3.113): only it may reply and cancel, and its message is the owner's yes to a priority or a new job.
+contract v3.113): only it may reply and cancel a person's job, and its message is the yes to a priority or a new job.
 Exit 0 done, 1 hub error, 2 refused.
 """
 import argparse
@@ -26,10 +26,11 @@ from opsctl.projectcli import (CLAIM_PROOF_HELP, CLEARABLE, _limits_list, _read,
 BOARD_PRIORITY = {"hub-fixes": 1, "agent-improvement": 3}  # where the hub puts a new job by its priority (v3.103)
 RETRYABLE = ("failed", "dead")
 RUNNING = ("qualifying", "building", "review")
+NOT_A_PERSONS = re.compile(r"project:[^:]+:(section|job:pm):|pm:")  # idempotency keys of jobs a plan or a PM started
 PREFIX = "PM: "  # starts its devops flags and HELPMEEs; hub v3.109 takes such a HELPMEE on a done job of a standing board
 LAST_PROGRESS = 500
-OWNER_ONLY = ("reply", "cancel")
-ASKS_THE_CHAT = OWNER_ONLY + ("priority", "new-job", "remember", "forget")  # these differ in an owner run
+OWNER_ONLY = ("reply",)
+ASKS_THE_CHAT = OWNER_ONLY + ("cancel", "priority", "new-job", "remember", "forget")  # these differ in an owner run
 JOBS_PER_MESSAGE = 5
 MAX_REPLY, MAX_MEMORY = 4000, 300  # the hub's limits
 
@@ -63,10 +64,12 @@ def parser():
     action("approve", "approve an AUTO job that waits for approval")
     action("priority", "change a job's priority").add_argument("--to", required=True, type=int, choices=range(4),
                                                                help="0 is the most urgent")
+    action("move", "move an open job to another board of this lane; a project's plan and section jobs stay").add_argument(
+        "--to", required=True, help="the board id: a project's id, or a standing board such as general-work")
+    action("cancel", "cancel an open job the owner's message asks you to stop; without one, only a job the plan or a PM started")
     action("retry", "start a failed or dead job again")
     action("restart", "ask the listener to restart the job's agent; it reads --why")
     action("devops", "give the job to Devops with what you found")
-    action("cancel", "stop a job the owner's message asks you to stop")
     n = action("new-job", "start a fix or change job on this board, once per fault; at most 3 a day, and %d per owner message"
                % JOBS_PER_MESSAGE, job=False)
     n.add_argument("--fault", help="the event key you were started for, e.g. failed:<job id>; not needed for an owner message")
@@ -221,6 +224,30 @@ def _priority(a):
     a.out.write("priority %d\n" % a.args.to)
 
 
+def _move(a):
+    a.held()
+    a.hub.move_job(a.job["id"], a.args.to)
+    # without the job's id: a standing board's log takes only its own jobs, and this one has left
+    log_change(a.hub, a.p, a.entry("job %s to %s" % (a.job["id"], a.args.to)))
+    a.out.write("moved\n")
+
+
+def _cancel(a):
+    """In a run the owner's message started, any job but the plan job; in an event run only one the plan or a PM started."""
+    jid = a.job["id"]
+    if a.job.get("state") in ENDED:
+        raise Refused("job %s is already %s" % (jid, a.job["state"]))
+    if a.seq is None:
+        if not NOT_A_PERSONS.match(a.job.get("idempotency_key") or ""):
+            raise Refused("job %s was not started by the plan or a PM, so only the owner cancels it: escalate" % jid)
+        a.held()
+    elif a.job.get("project_role") == "plan":
+        raise Refused("job %s is the project's plan job: it is never cancelled" % jid)
+    a.hub.cancel_job(jid, PREFIX + a.args.why)
+    a.log(a.entry("job " + jid))
+    a.out.write("cancelled\n")
+
+
 def _retry(a):
     if a.job.get("state") not in RETRYABLE:
         raise Refused("job %s is %s; only a failed or dead job is retried" % (a.job["id"], a.job.get("state")))
@@ -247,16 +274,6 @@ def _devops(a):
         a.hub.set_flag(a.job["id"], "devops", reason)
         a.out.write("flag devops set\n")
     a.log(a.entry("job " + a.job["id"]))
-
-
-def _cancel(a):
-    if a.job.get("project_role") == "plan":
-        raise Refused("job %s is the project's plan job: it is never cancelled" % a.job["id"])
-    if a.job.get("state") in ENDED:
-        raise Refused("job %s is already %s" % (a.job["id"], a.job["state"]))
-    a.hub.cancel_job(a.job["id"], PREFIX + a.args.why)
-    a.log(a.entry("job " + a.job["id"]))
-    a.out.write("cancelled\n")
 
 
 def _new_job(a):
@@ -375,9 +392,9 @@ def _escalate(a):
                 else "escalated\n")
 
 
-ACTIONS = {"answer": _answer, "approve": _approve, "priority": _priority, "retry": _retry, "restart": _restart,
-           "devops": _devops, "new-job": _new_job, "clear-flag": _clear_flag, "note": _note, "escalate": _escalate,
-           "cancel": _cancel, "reply": _reply, "remember": _remember, "forget": _forget}
+ACTIONS = {"answer": _answer, "approve": _approve, "priority": _priority, "move": _move, "cancel": _cancel,
+           "retry": _retry, "restart": _restart, "devops": _devops, "new-job": _new_job, "clear-flag": _clear_flag,
+           "note": _note, "escalate": _escalate, "reply": _reply, "remember": _remember, "forget": _forget}
 
 
 def _board(hub, board, env, gh):

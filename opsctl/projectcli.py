@@ -15,7 +15,7 @@ from opsctl.jobcli import (NOT_ACHIEVED, PROOF_HELP, _ID, Refused, _Parser, _cla
 READ = {"show", "doc"}
 CLAIM_PROOF_HELP = "required when the text claims (works, fixed, passes...); stored with the change: " + PROOF_HELP
 PROJECT_CMDS = {
-    ("qualifier", "plan"): READ | {"put-doc", "put-sections", "start-sections", "put-limits"},
+    ("qualifier", "plan"): READ | {"put-doc", "put-sections", "start-sections", "put-limits", "put-goal"},
     ("qualifier", "section"): READ,
     ("qualifier", "change"): READ,
     ("scribe", "plan"): READ | {"put-doc", "change"},
@@ -52,6 +52,8 @@ def parser():
     t = sub.add_parser("start-sections", help="mark ready sections to start together when the project runs "
                        "(build limits queue the extra jobs)")
     t.add_argument("--key", required=True, action="append", help="a section key; repeat for each section")
+    g = sub.add_parser("put-goal", help="planner: store the goal every job is held against (AI-managed project, while planning)")
+    g.add_argument("--text", required=True)
     m = sub.add_parser("put-limits", help="planner: draft what the project manager may do without asking (AI-managed "
                        'project; the owner approves it): JSON {"rules": {key: "allow"|"ask"}, "notes": [text]}')
     m.add_argument("--file", required=True)
@@ -209,6 +211,11 @@ def _run(argv, env, hub, out, gh):
                       "(put the bucket in the project doc)\n")
             p = hub.put_project_sections(pid, sections)
         out.write("sections %s\n" % " ".join(s["key"] for s in p["sections"]))
+    elif args.action == "put-goal":
+        if hub.get_project(pid).get("mode") != "managed":
+            raise Refused("a goal is for AI-managed projects only")
+        hub.put_project_goal(pid, args.text)
+        out.write("goal stored; the owner approves it with Start project\n")
     elif args.action == "put-limits":
         listed = _limits_list(args.file, env)
         p = hub.get_project(pid)

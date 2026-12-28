@@ -785,7 +785,7 @@ class StandingEvents(Events, PmCase):
 
 class ManagedEvents(ManagedProject, Events, PmCase):
     standing = False  # the setting is about standing boards only
-    qualifier = "project-qualifier"
+    qualifier = "job-planner"
 
     def another_board(self):
         ManagedProject.make_board(self)
@@ -818,6 +818,22 @@ class ManagedEvents(ManagedProject, Events, PmCase):
 
     def carrier(self, jid):
         return self.plan
+
+    def test_a_question_that_moved_with_its_job_goes_to_the_new_boards_pm_once(self):
+        self.L.standing_board_pm = True
+        jid = self.building()
+        self.hub.ask(jid, "Does not fit: this is no reading list work.")
+        event = "question:%s" % self.w.open_questions(jid)[0]["id"]
+        self.run_for(60)
+        self.w.jobs[jid].update(project_id=None, project_role=None, board_id="general-personal")
+        self.end("pm")
+        self.run_for(60)
+        self.assertEqual([env["OPSCTL_BOARD_ID"] for _, env in self.pms()], [self.board, "general-personal"])
+        self.assertIn("Event %s: " % event, self.said())
+        self.assertNotIn("steven", self.roles())
+        self.end("pm")
+        self.run_for(300)
+        self.assertEqual(self.roles(), ["builder", "pm", "pm", "steven"])
 
     def section(self, state, **kw):
         jid = self.waiting(project_role="section", section_key="a")

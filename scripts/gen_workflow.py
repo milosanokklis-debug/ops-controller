@@ -29,7 +29,7 @@ BY_JOB = "Opus or Sonnet, by the job"
 OUTSIDERS = ("owner", "system")
 NOT_SHOWN = {
     "scribe": "keeps a project's document up to date; no job waits for it",
-    "manager": "looks after a whole classic project; the page shows the path of one request",
+    "manager": "only in an automatic classic project; the arrows it comes before say so",
     "auditor": "checks the agents on its own schedule, outside a request",
 }
 # role id -> its name, for a role with an agent file as in the guide's Roles list
@@ -83,14 +83,15 @@ TODAY_ARROWS = [
     ("settle", "question", "The PM leaves the question open"),
     ("settle", "fix", "The PM leaves the problem"),
     ("settle", "owner-help", "The PM needs you to settle it"),
-    ("plan", "question", "A question about the plan of an automatic job in a project"),
+    ("plan", "question", "A question about the plan of an automatic project's job; its manager tries first"),
     ("question", "plan", "The question about the plan is answered"),
-    ("build", "question", "A question while building in a project"),
+    ("build", "question", "A question while building in a project; when it is automatic, its manager tries first"),
     ("question", "build", "The question is answered"),
     ("question", "owner-question", "Only you can decide"),
     ("owner-question", "build", "You answer a question"),
-    ("build", "fix", "An error the Builder cannot fix, or a stopped session, in a project"),
-    ("ci", "fix", "The checks fail"),
+    ("build", "fix",
+     "An error the Builder cannot fix, or a stopped session, in a project; when it is automatic, its manager tries first"),
+    ("ci", "fix", "The checks fail; in an automatic project its manager tries first"),
     ("fix", "build", "The cause is fixed"),
     ("build", "owner-help", "A step only you can do"),
     ("fix", "owner-help", "A login, money or access only you can give"),

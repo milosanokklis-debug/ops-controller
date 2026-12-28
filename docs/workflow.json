@@ -244,7 +244,7 @@
     {
      "from": "plan",
      "to": "question",
-     "label": "A question about the plan of an automatic job in a project"
+     "label": "A question about the plan of an automatic project's job; its manager tries first"
     },
     {
      "from": "question",
@@ -254,7 +254,7 @@
     {
      "from": "build",
      "to": "question",
-     "label": "A question while building in a project"
+     "label": "A question while building in a project; when it is automatic, its manager tries first"
     },
     {
      "from": "question",
@@ -274,12 +274,12 @@
     {
      "from": "build",
      "to": "fix",
-     "label": "An error the Builder cannot fix, or a stopped session, in a project"
+     "label": "An error the Builder cannot fix, or a stopped session, in a project; when it is automatic, its manager tries first"
     },
     {
      "from": "ci",
      "to": "fix",
-     "label": "The checks fail"
+     "label": "The checks fail; in an automatic project its manager tries first"
     },
     {
      "from": "fix",
@@ -510,8 +510,8 @@
      "source": "agents/bigbosssteven.md",
      "started_by": [
       "The PM leaves the question open",
-      "A question about the plan of an automatic job in a project",
-      "A question while building in a project"
+      "A question about the plan of an automatic project's job; its manager tries first",
+      "A question while building in a project; when it is automatic, its manager tries first"
      ]
     },
     {
@@ -541,8 +541,8 @@
      "source": "agents/devops.md",
      "started_by": [
       "The PM leaves the problem",
-      "An error the Builder cannot fix, or a stopped session, in a project",
-      "The checks fail"
+      "An error the Builder cannot fix, or a stopped session, in a project; when it is automatic, its manager tries first",
+      "The checks fail; in an automatic project its manager tries first"
      ]
     }
    ]

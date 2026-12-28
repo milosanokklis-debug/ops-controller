@@ -7,6 +7,7 @@ import unittest
 from unittest import mock
 
 from opsctl import cli, limits, projectcli
+from opsctl.hub import HubError
 from opsctl.hub import CliHub
 from tests.fakes import FakeHubCli, tmpdir
 from tests.memhub3 import World
@@ -210,6 +211,14 @@ class PowersTest(PmCase):
                 event = self.w.create_job("hub", "o/main", "Fix", "p", board_id=board, state="building")
                 jid = self.done(*self.new_job(), board=board, job=event).split()[-1]
                 self.assertEqual(self.w.jobs[jid]["board_id"], board)
+
+    def test_a_draft_of_the_same_fault_is_submitted_whatever_its_new_title(self):
+        submit = self.hub.submit_job
+        self.hub.submit_job = lambda jid: (_ for _ in ()).throw(HubError("down", 503))
+        self.assertEqual(self.run_(*self.new_job(), board=STANDING)[0], 1)
+        self.hub.submit_job = submit
+        jid = self.done(*self.new_job(title="Repair the parser"), board=STANDING).split()[-1]
+        self.assertNotEqual(self.w.jobs[jid]["state"], "draft")
 
     def test_the_same_fault_starts_one_job(self):
         for board in (self.pid, STANDING):
@@ -509,10 +518,12 @@ class OwnerRunTest(PmCase):
 
     def test_a_repo_given_as_its_url_is_that_repo(self):
         spelled = ("https://github.com/o/main", "https://github.com/O/Main.git", "git@github.com:o/main.git", "O/Main", "o/main")
+        self.w.jobs[self.event]["related_repos"] = ["o/side"]
         for board, _ in self.boards():
             with self.subTest(board=board):
                 event, before = self.said(board, "Fix the parser"), len(self.w.jobs)
-                jobs = {self.done(*self.order(FIX, "--repo", repo, "--related-repo", repo), board=board, event=event)
+                jobs = {self.done(*self.order(FIX, "--repo", repo, "--related-repo", repo.lower().replace("main", "side")),
+                                  board=board, event=event)
                         for repo in spelled}
                 self.assertEqual((len(jobs), len(self.w.jobs) - before), (1, 1))
                 self.assertEqual(self.w.jobs[jobs.pop().split()[-1]]["repo"], "o/main")

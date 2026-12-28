@@ -226,12 +226,21 @@ class PathTest(FastCase):
                 ("src/passkeys.ts", "sign-in"), ("mfa.ts", "sign-in"),
                 ("Jenkinsfile", "CI"), ("ci/Jenkinsfile", "CI"), ("azure-pipelines.yml", "CI"),
                 ("bitbucket-pipelines.yml", "CI"), (".travis.yml", "CI"), (".buildkite/pipeline.yml", "CI"),
-                ("lefthook.yml", "CI"), (".lefthook.toml", "CI"), (".pre-commit-config.yaml", "CI")):
+                ("lefthook.yml", "CI"), (".lefthook.toml", "CI"), (".pre-commit-config.yaml", "CI"),
+                (".lefthook/pre-push/check.sh", "CI"), ("lefthook-local.yml", "CI"),
+                (".gitleaksignore", "secret"), ("config/production.env", "secret"), ("prod.env.local", "secret"),
+                (".dev.vars", "secret"), (".dev.vars.production", "secret"), (".yarnrc.yml", "secret"),
+                (".netrc", "secret"), (".pypirc", "secret"), ("terraform/prod.tfvars", "secret"),
+                ("service-account.json", "secret"), ("private_key.json", "secret"),
+                ("src/webauthn.ts", "sign-in"), ("src/lib/nextauth.ts", "sign-in"), ("src/authorisation.ts", "sign-in"),
+                ("src/authorizer.py", "sign-in"), ("src/authenticator.ts", "sign-in"),
+                ("src/Authenticated.tsx", "sign-in"), ("src/logins.py", "sign-in"), ("src/JWTs.ts", "sign-in")):
             with self.subTest(path):
                 self.assertEqual(fastfix.forbidden(path), kind)
         for path in ("src/author.ts", "src/authority.py", "docs/migrations.md", "src/assessions.ts", "src/tokenizer.py",
                      "src/blog/index.ts", "src/github.ts", "scripts/verify_links.sh", "src/hooks/useFocus.ts", "docs/pre-push/a.md",
-                     "src/apiKeyboard.ts"):
+                     "src/apiKeyboard.ts", "src/env.ts", "src/environment.py",
+                     "src/coauthors.ts", "src/keys.ts"):
             self.assertIsNone(fastfix.forbidden(path), path)
 
 

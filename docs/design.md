@@ -653,7 +653,8 @@ unchanged and has no override. An older hub, client or listener makes the step s
 **Branch repair.** `owner-action branch-repair --repo --to --why` reads the tip and the commits that would go from GitHub
 (`opsctl/branch_repair.py`), so the owner sees facts and not the agent's words. He approves exactly that tip and target on
 the site; no `opsctl` or console command can. The hub then gives this device a `branch_repair` command, and the listener
-starts a child without a model. In a temporary bare clone it reads everything again and stops when the tip moved, the
+starts a child without a model. The child asks the hub for the request and pushes nothing unless it is approved and running
+for that very command, so starting it by hand moves nothing; a deny rule keeps agents from it too. In a temporary bare clone it reads everything again and stops when the tip moved, the
 target is not a commit of the branch or is older than its start, the commits are not the ones shown, or a PR of the branch
 was merged. It pushes once, one ref with a lease on the shown tip, and reads the branch back. The branch is always
 `ops/<job id>`, built from the id, in one of the job's own repos. The commits that left stay readable on GitHub by their
@@ -673,8 +674,8 @@ sha, so a leaked secret must still be replaced.
 Who can read the value: the owner's browser and that OS user's child process. It then rests in the user's keyring
 (`planner-access`) or in the lane's `mcp.json`, 0600 (a server's key). `opsctl planner-token set` and `opsctl connections
 key` still work on the PC.
-Honest limits: agents run as the same OS user, so the deny rules, not the encryption, keep them from the keyring. A
-website, hub or device identity in the wrong hands could swap the public key or the page's code.
+Honest limits: agents run as the same OS user, so the deny rules, not the encryption, keep them from the keyring
+and from a push by a program of their own. A website, hub or device identity in the wrong hands could swap the public key or the page's code.
 
 ## Usage limit
 A local usage reading (stream-json rate-limit events, statusline, `opsctl usage near`) or the hub's lane flag near

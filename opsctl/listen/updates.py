@@ -140,7 +140,7 @@ class UpdatesMixin:
             self._start_child("credential-receive", str(c["id"]), "--device", str(c.get("device_id")), "--name", str(c.get("connection")))
             return
         if c.get("kind") == "branch_repair":
-            self._start_child("branch-repair", str(c["id"]), stdin=json.dumps(c.get("branch_repair")))
+            self._start_child("branch-repair", str(c["id"]), "--repair", str((c.get("branch_repair") or {}).get("id")))
             return
         if c.get("kind") != "update":
             self.log("update: command %s of unknown kind %r ignored" % (c.get("id"), c.get("kind")))
@@ -229,12 +229,12 @@ class UpdatesMixin:
         if h and not more:
             self.login_handle = h
 
-    def _start_child(self, name, command_id, *more, stdin=""):
+    def _start_child(self, name, command_id, *more):
         """Starts `opsctl <name>` for a claimed command (more: its other arguments) as a detached child, as it can wait
         minutes for the owner: its handle, or None. The hub allows one active command per device, so one runs at a time."""
         argv = [sys.executable, "-m", "opsctl", name, "--command", command_id, *more]
         try:
-            h = self.launcher.launch(Command(argv=argv, cwd=config.HERE, stdin=stdin), dict(self.env))
+            h = self.launcher.launch(Command(argv=argv, cwd=config.HERE, stdin=""), dict(self.env))
             self.log("%s: command %s started" % (name, command_id))
             return h
         except Exception as e:  # noqa: BLE001 the hub times the command out

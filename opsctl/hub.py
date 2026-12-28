@@ -581,6 +581,10 @@ class CliHub:
         """{repo, tip, target, commits, why}: the owner is asked to move the job's branch back to target."""
         return self._ok("POST", "/jobs/%s/branch-repairs" % _jid(job_id), body)[1]
 
+    def branch_repair(self, repair_id):
+        """The request as the hub holds it, with the command the owner's approve made. Only the device that asked."""
+        return self._ok("GET", "/branch-repairs/%s" % _jid(repair_id))[1]
+
     def branch_repair_result(self, repair_id, state, note):
         """state: done, failed or outdated."""
         return self._ok("POST", "/branch-repairs/%s/result" % _jid(repair_id), {"state": state, "note": note})[1]

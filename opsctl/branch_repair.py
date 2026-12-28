@@ -1,14 +1,13 @@
-"""`opsctl branch-repair --command ID`: moves a job's own branch ops/<job id> of one repo back to a commit, once the
+"""`opsctl branch-repair --command ID --repair ID`: moves a job's own branch ops/<job id> of one repo back to a commit, once the
 owner approved it on the site (hub docs, API).
 
-The listener starts it for a claimed `branch_repair` command, with the request's facts as JSON on stdin; no agent has a
-part in it. It reads everything again from GitHub in a temporary bare clone and pushes only when the branch, the target
+The listener starts it for a claimed `branch_repair` command; no agent has a part in it. It takes the facts from the hub,
+and only while the hub holds them as approved for that command. It reads everything again from GitHub in a temporary bare clone and pushes only when the branch, the target
 and the commits that would go are the ones the owner was shown. `opsctl job owner-action branch-repair` files the
 request with the same plan().
 """
 import argparse
 import contextlib
-import json
 import os
 import subprocess
 import sys
@@ -117,6 +116,14 @@ def plan(c, branch, target, shown_tip=None):
     return tip, full, commits
 
 
+def approved(hub, repair_id, command_id):
+    """The facts of a request the owner approved for this command, from the hub. Refused for any other answer."""
+    r = hub.branch_repair(repair_id)
+    if not isinstance(r, dict) or (r.get("id"), r.get("state"), r.get("command_id")) != (repair_id, "running", command_id):
+        raise Refused("the hub holds no approved branch repair %s for command %s" % (repair_id, command_id))
+    return r
+
+
 def repair(facts, env, url=workspace.repo_url):
     """(state, note) for the hub: done, outdated (the branch is not as shown) or failed. The hub redacts long names in a
     note, so it names neither the repo nor the branch: the site shows them."""
@@ -142,21 +149,24 @@ def repair(facts, env, url=workspace.repo_url):
         return "failed", scrub(e)
 
 
-def main(argv, env=None, hub=None, err=None, stdin=None, url=workspace.repo_url):
+def main(argv, env=None, hub=None, err=None, url=workspace.repo_url):
     from opsctl import config
     from opsctl.hub import CliHub, HubError
     p = argparse.ArgumentParser(prog="opsctl branch-repair", description=__doc__.split("\n")[0])
-    p.add_argument("--command", required=True, help="the hub branch_repair command this run answers; its facts come on stdin")
+    p.add_argument("--command", required=True, help="the hub branch_repair command this run answers")
+    p.add_argument("--repair", required=True, help="the branch repair request the owner approved")
     a = p.parse_args(argv)
     env, err = dict(os.environ if env is None else env), err or sys.stderr
-    facts = json.loads((stdin or sys.stdin).read() or "null")
-    if not isinstance(facts, dict) or not facts.get("id"):
-        err.write("opsctl branch-repair: command %s came without its facts\n" % a.command)
+    hub = hub or CliHub(cli=config.hub_cli(env), env=env)
+    try:
+        facts = approved(hub, a.repair, a.command)
+    except (Refused, HubError) as e:
+        err.write("opsctl branch-repair: nothing pushed: %s\n" % scrub(e))
         return 1
     state, note = repair(facts, env, url)
     err.write("opsctl branch-repair: %s: %s\n" % (state, note))
     try:
-        (hub or CliHub(cli=config.hub_cli(env), env=env)).branch_repair_result(facts["id"], state, note)
+        hub.branch_repair_result(a.repair, state, note)
     except HubError as e:
         err.write("opsctl branch-repair: result not sent: %s\n" % scrub(e))
         return 1

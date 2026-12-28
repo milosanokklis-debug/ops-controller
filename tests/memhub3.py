@@ -50,6 +50,8 @@ class World:
         self.chat = []             # v3.25: job chat messages (seq, job_id, role, kind, body, actor, client_id)
         self.estimates = True      # False: a hub before v3.32, qualify answers 422 to the estimate key
         self.history = []          # GET /jobs/history rows (v3.32), newest first
+        self.numbers = {}          # job id -> its GET /jobs/history?job=<id> row (v3.114)
+        self.efficiency = None     # 404 or 422: what a hub before v3.114 answers to its routes and parameters
         self.chat_routes = True    # False: a hub before v3.25, the chat routes answer 404
         self.projects = {}         # v3.27 projects (sections and changes inside)
         self.section_start = True  # False: a hub before v3.39, POST /projects/:id/sections/start answers 404
@@ -624,6 +626,17 @@ class DeviceHub:
     def job_history(self, repo=None, limit=None):
         self._log("job_history", repo, limit)
         return [r for r in self.w.history if repo in (None, r["repo"])][:limit or 50]
+
+    # ---- v3.114 numbers per job and efficiency proposals
+    def _efficiency_routes(self):
+        if self.w.efficiency:
+            _err(self.w.efficiency, "bad_body" if self.w.efficiency == 422 else "not_found")
+
+    def job_numbers(self, jid=None):
+        self._log("job_numbers", jid)
+        self._efficiency_routes()
+        rows = self.w.history if jid is None else [self.w.numbers[jid]] if jid in self.w.numbers else []
+        return copy.deepcopy(rows[:50])
 
     # ---- v3.25 job chat
     def _chat_job(self, jid):

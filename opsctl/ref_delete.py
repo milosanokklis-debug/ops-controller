@@ -8,6 +8,7 @@ put a listed one back on GitHub under a deleted/ tag.
 A <repair>@<command>.run file next to the backups stands for a run whose result the hub does not have yet; the
 listener starts it again (opsctl/listen/updates.py).
 """
+import contextlib
 import fcntl
 import glob
 import hashlib
@@ -21,7 +22,7 @@ from opsctl.hub import HubError
 from opsctl.proof import Refused
 
 MAX_OTHERS = 50      # the hub's limit
-RUN_MAX_AGE = 86400  # a run that found no answer for a day is not started again
+RUN_MAX_AGE = 7 * 86400  # long enough for a device that was off over a weekend
 
 
 class BadBackup(Refused):
@@ -160,10 +161,10 @@ def delete(facts, env, url, may_push):
             if c.out("rev-parse", "--verify", ref + "^{commit}") != commit:
                 raise Refused("it does not lead to the approved commit %s" % commit[:12])
             sha = save_backup(c, path, ref, tip, commit)
-            if not c.is_ancestor(commit, "HEAD"):  # what stays on the default branch is not removed
-                remember(sd, [commit] + c.out("rev-list", commit, "--not", "--exclude=" + ref, "--all").split())
             if not may_push():
                 raise Refused("the approval is over; nothing was deleted")
+            if not c.is_ancestor(commit, "HEAD"):  # what stays on the default branch is not removed
+                remember(sd, [commit] + c.out("rev-list", commit, "--not", "--exclude=" + ref, "--all").split())
             unsure = True
             _, _, err = c.git("push", "-q", "--force-with-lease=%s:%s" % (ref, tip), "origin", ":" + ref)
             now = remote_ref(c, ref)
@@ -219,5 +220,6 @@ def run(repair_id, command_id, env, hub, err, url):
         state = None
     finally:
         os.close(fd)
-    os.remove(path)
+    with contextlib.suppress(FileNotFoundError):  # another run finished it since the lock went
+        os.remove(path)
     return 0 if state == "done" else 1

@@ -694,7 +694,7 @@ carry it out (`opsctl/ref_delete.py`):
    nothing.
 
 A run whose result the hub does not have leaves a `.run` file there. The listener starts it again at its start and every
-10 minutes, for a day: a ref that is gone with a good backup is a success, one without a backup a failure, and a request
+10 minutes, for 7 days: a ref that is gone with a good backup is a success, one without a backup a failure, and a request
 that has ended is never pushed. `<state dir>/removed-commits` lists the commits that went. The cleaner and the sweep of
 every instance of this OS user keep a branch that holds a listed commit and never tag it. Limits: that list and the
 backup are on this device only, so another device with an old clone could push the commit again; the backup holds the

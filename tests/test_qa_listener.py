@@ -145,8 +145,8 @@ class ManagedTest(KevinCase):
     def test_the_mode_of_an_active_project_comes_from_the_project_poll(self):
         self.assertLessEqual(self.held("active", 7200), 7200 // FULL_EVERY + 1)
 
-    def test_the_mode_of_a_project_the_poll_does_not_list_is_read_hourly(self):
-        self.assertLessEqual(self.held("done", 7200), 2)
+    def test_the_mode_of_a_project_the_poll_does_not_list_is_read_once(self):
+        self.assertLessEqual(self.held("done", 7200), 1)
 
     def test_a_failed_mode_read_waits_longer_each_time(self):
         reads = []

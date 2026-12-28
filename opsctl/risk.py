@@ -4,7 +4,7 @@ import re
 from opsctl import gate, handoff
 
 UNREAD = "the changed files cannot be read"
-_LINE = re.compile(r"(?im)^[\s>*_-]*risky[*_]*\s*:[\s*_]*yes\b[\s*_]*(.*)$")
+_LINE = re.compile(r"(?im)^[ \t>*_-]*risky[*_]*[ \t]*:[ \t*_]*yes\b[ \t*_]*(.*)$")
 _CI = re.compile(r"\.github/|scripts/verify\.sh$")
 _MIGRATION = re.compile(r"(?i)(^|/)migrations?/|\.sql$")
 _PASSIVE = re.compile(r"(?i)\.(md|css|scss|svg|png|jpe?g|gif|webp|ico|woff2?)$")  # nothing in it runs

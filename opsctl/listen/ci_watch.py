@@ -27,10 +27,10 @@ class CiWatchMixin:
         prs = agents.job_prs(job, self._repos(job))
         return prs if len(prs) > 1 and not self._job_prs(job, now) else []
 
-    def _reads(self):
+    def _reads(self, now):
         """The listener's gh as `opsctl job` uses it (argv only), each call with the account of the repo it names."""
         from opsctl import ci
-        return ci.Reads(lambda argv: self.gh(ci.argv_repo(argv), argv), self.gh_rules)
+        return ci.Reads(lambda argv: self.gh(ci.argv_repo(argv), argv), self.gh_rules, now)
 
     def _read_pr(self, jid, pr, now):
         """ci.read() of one PR, or None when gh failed; read at most once per CI_EVERY (merge check and CI watch
@@ -39,7 +39,7 @@ class CiWatchMixin:
         if hit and now - hit[0] < CI_EVERY:
             return hit[1]
         try:
-            st = self._reads().pr(pr)
+            st = self._reads(now).pr(pr)
         except ValueError as e:
             st = None
             self.log("job %s: cannot read %s: %s" % (jid, pr, e))
@@ -253,7 +253,7 @@ class CiWatchMixin:
         prs = self._job_prs(j, now)
         if not prs or (j.get("after_merge") and all((self._read_pr(jid, pr, now) or {}).get("merged") for pr in prs)):
             return
-        held = jobcli._merge_prs(j, jid, prs, self._reads(), self.env, self.hub, gated=gate.mode(j) == "critical",
+        held = jobcli._merge_prs(j, jid, prs, self._reads(now), self.env, self.hub, gated=gate.mode(j) == "critical",
                                  qa_why=lambda heads: self._qa_why(j, now, heads))
         if held:
             if any(h.startswith(("infra: ", "proof: ")) for h in held):
@@ -563,7 +563,7 @@ class CiWatchMixin:
         if st["cross"] or st["branch"] != branch or not st["head"]:
             return False  # merged, closed, from a fork or not the job's branch: not ours to touch
         rec = self.ci.setdefault(pr, {"job_id": jid, "attempts": 0})
-        if self._start_ci(jid, pr, st, rec):
+        if self._start_ci(jid, pr, st, rec, now):
             return True
         if st["status"] == "pending":
             return False
@@ -609,14 +609,14 @@ class CiWatchMixin:
                            "(%s)" % (pr, what, branch, n))
         return True
 
-    def _start_ci(self, jid, pr, st, rec):
+    def _start_ci(self, jid, pr, st, rec, now):
         """A parked job's draft without a run at its head, in a repo whose CI waits for a ready PR, is marked ready, once
         per head: nobody else would start its CI. Never with auto-merge armed. True when it was."""
         if not st["draft"] or st["ran"] or st["auto_merge"] or st["status"] not in ("pending", "green") \
                 or rec.get("readied") == st["head"]:
             return False
         repo = agents.pr_repo(pr)
-        if not self._reads().waits_for_ready(repo, st["base"]):
+        if not self._reads(now).waits_for_ready(repo, st["base"]):
             return False
         rc, said = self.gh(repo, ["pr", "ready", pr])
         if rc != 0:

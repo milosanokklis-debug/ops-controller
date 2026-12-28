@@ -718,13 +718,13 @@ class ManagedEvents(ManagedProject, Events, PmCase):
     def test_an_unreadable_mode_starts_nothing_until_it_can_be_read(self):
         jid = self.building()
         self.restart_listener()
-        read = self.hub.get_project
-        self.hub.get_project = lambda pid: (_ for _ in ()).throw(HubError("down", 503))
+        read = self.hub.get_project, self.hub.list_projects
+        self.hub.get_project = self.hub.list_projects = lambda *a, **kw: (_ for _ in ()).throw(HubError("down", 503))
         self.hub.ask(jid, "which port?")
         self.w._set_flag(jid, "devops", "npm install fails", "device:d1")
         self.run_for(300)
         self.assertEqual(self.roles(), ["builder"])
-        self.hub.get_project = read
+        self.hub.get_project, self.hub.list_projects = read
         self.run_for(PROJECT_EVERY)
         self.assertEqual(self.roles(), ["builder", "pm"])
 

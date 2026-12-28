@@ -66,7 +66,7 @@ from opsctl import agents, claude, managed, progress, projectcap, rules, setting
 from opsctl.usage import WINDOWS, _num, utc
 from opsctl.hub import HubError, LeaseLost, quota_line
 from opsctl.listen.common import (  # re-exported: the old module surface
-    AUX_MAX, AUX_TRIES, CI_EVERY, MODE_EVERY, CI_HANDBACK, CI_HOLD, CI_QUIET, CI_SETTLE, CMD_BACKOFF, ESCALATED, GONE, MAIN,
+    AUX_MAX, AUX_TRIES, CI_EVERY, MODE_WAIT_MAX, CI_HANDBACK, CI_HOLD, CI_QUIET, CI_SETTLE, CMD_BACKOFF, ESCALATED, GONE, MAIN,
     MERGE_REFUSED, MERGE_SETTLE, QUALIFIERS, RUNNING, UPDATE_POLL, UPDATE_UNIT, PidHandle, _active, _add_dirs, _open_questions, _pid_alive,
     _sid, _unheld_qualifying, _utc, dry_run, plan, priority, session_exists, update_job_device, update_notice)
 from opsctl.listen.audit import AuditMixin
@@ -188,7 +188,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.project_plans = {}  # project id -> (its plan job, drive), from the project poll (memory only)
         self.project_next = 0  # next project poll (memory only)
         self.project_rows = {}  # project id -> (row_signature, time of its last full fetch) (memory only)
-        self.mode_unread = {}  # project id -> when _is_managed may read its mode again (memory only)
+        self.mode_unread = {}  # project id -> (when _is_managed may read its mode again after a failed read, the wait) (memory only)
         self.project_modes = {}  # project id -> (time of its last read, its mode), for managed.additions (memory only)
         self.cap = None        # the lane's last project cap check, projectcap.check() (memory only)
         self.cap_next = 0
@@ -237,20 +237,25 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         return qa.required(job, {"lane": self.lane, "qa_kevin": self.qa_kevin})
 
     def _is_managed(self, job, now):
-        """The job belongs to an AI-managed project, as last read within MODE_EVERY. One that cannot be read counts as
-        classic, and is tried again after CI_EVERY."""
+        """The job belongs to an AI-managed project. The hub changes a mode only while a project is planned, and the
+        project poll brings the mode of every active one, so a known mode is not read again: at most one GET /projects/:id
+        per project and listener start. One that cannot be read counts as classic; the wait after a failed read doubles
+        from CI_EVERY to MODE_WAIT_MAX: at most 148 a day."""
         pid = job.get("project_id")
         if not pid:
             return False
-        at, known = self.project_modes.get(pid, (None, None))
-        if at is not None and now - at < MODE_EVERY:
-            return known == "managed"
-        if self.mode_unread.get(pid, 0) > now:
+        if pid in self.project_modes:
+            return self.project_modes[pid][1] == "managed"
+        due, wait = self.mode_unread.get(pid, (0, CI_EVERY / 2))
+        if due > now:
             return False
         try:
-            return managed.mode(self, job, now) == "managed"
+            known = managed.mode(self, job, now)
+            self.mode_unread.pop(pid, None)
+            return known == "managed"
         except HubError as e:
-            self.mode_unread[pid] = now + CI_EVERY
+            wait = min(wait * 2, MODE_WAIT_MAX)
+            self.mode_unread[pid] = (now + wait, wait)
             self.log("job %s: project %s not read, QA Kevin follows the job's lane: %s" % (job.get("id"), pid, e))
             return False
 
@@ -262,7 +267,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         if in_managed and heads is None:
             sts = {pr: self._read_pr(str(job.get("id")), pr, now) for pr in self._job_prs(job, now)}
             heads = {pr: st and st["head"] for pr, st in sts.items()}
-        return qa.why(job, {"lane": self.lane, "qa_kevin": self.qa_kevin}, in_managed, self._reads(), heads)
+        return qa.why(job, {"lane": self.lane, "qa_kevin": self.qa_kevin}, in_managed, self._reads(now), heads)
 
     def _qa_said(self, job, now):
         """What the Builder's prompt says of QA Kevin: True, False, or agents.ON_RISK while only the changed files decide."""

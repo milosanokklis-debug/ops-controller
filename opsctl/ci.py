@@ -18,6 +18,7 @@ PASSED = {"SUCCESS", "SKIPPED", "NEUTRAL"}
 TIMEOUT = 20  # gh runs inside the listener's tick: a hung call must not hold the queue long
 TOKEN_TTL = 600
 FILES_MAX = 3000  # GitHub lists no more changed files of a PR
+FILES_WAIT_MAX = 600  # seconds: the longest wait after a failed read of that list
 RULES_TTL = 600  # one read of a base branch's rules, and one of its workflow, per repo in this time
 WORKFLOW = ".github/workflows/greenlight.yml"
 
@@ -117,11 +118,14 @@ def files_argv(pr):
 
 class Reads:
     """gh (argv -> (rc, output)) with PR reads that know the base branch's required checks. rules: {(repo, base):
-    (expires, names), (repo, base, WORKFLOW): (expires, waits for ready), pr: (head, its changed files)}, shared by a caller that lives
-    longer than one read."""
+    (expires, names), (repo, base, WORKFLOW): (expires, waits for ready), pr: (head, its changed files or None, when they may
+    be read again, the wait)}, shared by a caller that lives longer than one read. now: that caller's clock."""
 
-    def __init__(self, gh, rules=None):
-        self.gh, self.rules = gh, {} if rules is None else rules
+    def __init__(self, gh, rules=None, now=None):
+        self.gh, self.rules, self.now = gh, {} if rules is None else rules, now
+
+    def _time(self):
+        return time.time() if self.now is None else self.now
 
     def __call__(self, argv):
         return self.gh(argv)
@@ -129,7 +133,7 @@ class Reads:
     def required(self, repo, base):
         """The check names the rulesets of repo require on base, () for none, None when they cannot be read."""
         hit = self.rules.get((repo, base))
-        if hit and hit[0] > time.time():
+        if hit and hit[0] > self._time():
             return hit[1]
         rc, out = self.gh(rules_argv(repo, base))
         try:
@@ -140,7 +144,7 @@ class Reads:
                                   for c in r["parameters"]["required_status_checks"]}))
         except (ValueError, TypeError, KeyError):
             return None
-        self.rules[(repo, base)] = (time.time() + RULES_TTL, names)
+        self.rules[(repo, base)] = (self._time() + RULES_TTL, names)
         return names
 
     def waits_for_ready(self, repo, base):
@@ -148,33 +152,40 @@ class Reads:
         comment. None when it cannot be read."""
         key = (repo, base, WORKFLOW)
         hit = self.rules.get(key)
-        if hit and hit[0] > time.time():
+        if hit and hit[0] > self._time():
             return hit[1]
         rc, out = self.gh(workflow_argv(repo, base))
         if rc != 0 and "HTTP 404" not in str(out):
             return None
         waits = rc == 0 and bool(re.search(r"\bready_for_review\b", re.sub(r"#.*", "", out)))
-        self.rules[key] = (time.time() + RULES_TTL, waits)
+        self.rules[key] = (self._time() + RULES_TTL, waits)
         return waits
 
     def files(self, pr, head):
-        """Every path the PR changes, the old name of a moved file too, read once per head. None when the full list cannot
-        be read."""
-        hit = self.rules.get(pr)
-        if hit and hit[0] == head:
-            return hit[1]
+        """Every path the PR changes, the old name of a moved file too, or None when the full list cannot be read. Read
+        once per head, also when GitHub cut the list off (a new read of that head is cut off too). After a failed read the
+        wait doubles from 1 to 10 minutes: at most 148 reads a day per PR while gh keeps failing."""
+        seen, paths, due, wait = self.rules.get(pr) or (None, None, 0, 0)
+        if seen != head:
+            due, wait = 0, 0
+        elif paths is not None or self._time() < due:
+            return paths
+        paths, cut = self._read_files(pr)
+        wait = min(wait * 2 or 60, FILES_WAIT_MAX)
+        self.rules[pr] = (head, paths, float("inf") if cut else self._time() + wait, wait)
+        return paths
+
+    def _read_files(self, pr):
+        """(the paths, None when they are not known; whether GitHub cut the list off)."""
         rc, out = self.gh(files_argv(pr))
         try:
             rows = [json.loads(line) for line in out.splitlines() if line.strip()] if rc == 0 else None
             if rows is None or len(rows) >= FILES_MAX:
-                return None
+                return None, rows is not None
             paths = [name for new, old in rows for name in (new, old) if name]
         except (ValueError, TypeError):
-            return None
-        if not all(isinstance(name, str) for name in paths):
-            return None
-        self.rules[pr] = (head, paths)
-        return paths
+            return None, False
+        return (paths if all(isinstance(name, str) for name in paths) else None), False
 
     def pr(self, pr):
         """read() of the PR; ValueError says why it cannot be read. Without required checks a PR on which nothing ran is

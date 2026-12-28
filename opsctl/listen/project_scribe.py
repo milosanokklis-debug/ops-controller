@@ -72,6 +72,8 @@ class ScribeMixin:
                 self.log("projects not read: %s" % e)
             return
         for summary in active:
+            if "mode" in summary:  # not in the rows of an older hub
+                self.project_modes[summary["id"]] = (now, summary["mode"])
             sig, last = row_signature(summary), self.project_rows.get(summary["id"])
             if sig is not None and last and last[0] == sig and now - last[1] < FULL_EVERY:
                 continue

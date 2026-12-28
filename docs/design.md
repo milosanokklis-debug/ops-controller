@@ -656,7 +656,8 @@ use it. The job stays `done`; "checked" is a record beside it on the hub, which 
 2. **Facts, no model** (`opsctl/checks.py`). Is every PR merged or closed, is each merged commit in the version that runs
    (the updater's `installed.json`), what do `opsctl status` and `opsctl connections` report. Not live yet: released, asked
    again in an hour, for at most 24 hours; up to 3 jobs are looked at per poll. Only docs changed: `cannot_verify` with
-   the reason "merged and live, nothing to run".
+   the reason "merged and live, nothing to run". The one check at a managed project's end is about the project's goal and
+   the PRs of all its finished jobs (`checks.scope`).
 3. **Run.** An aux run: no build slot, no lease on the job. It gets read-only clones of the versions that run, and the
    check's token in its env. It is killed after 60 minutes. The check is saved in state.json, so a restarted listener
    keeps the run. When it ends, its clones and its website copy are removed.
@@ -672,6 +673,9 @@ use it. The job stays `done`; "checked" is a record beside it on the hub, which 
 
 The hub refuses an outcome that lacks what it needs. A job is checked again only when its fix jobs end or the owner ticks a
 to-do. At most 3 fix jobs per check and 2 fix rounds per job, then one owner to-do. A fix job gets no check of its own.
+
+**Managed projects.** Their jobs get no check when they finish. The hub queues one when every section is finished, on the
+section job that finished last (contract v3.116). Classic projects and jobs without a project are checked one by one.
 
 **The website copy.** `opsctl job check-site start` runs a second container of the live website's exact image on a free
 127.0.0.1 port: empty database, test user, scheduler off, no env file, no owner volume, and that commit's mock hub

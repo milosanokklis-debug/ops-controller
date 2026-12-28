@@ -54,13 +54,13 @@ class TaskmasterMixin:
         """False when code alone released or settled the check; raises when the run cannot start."""
         jid = check["job_id"]
         job = self.hub.job(jid)
-        f = checks.facts(agents.job_prs(job, self._repos(job)), self.gh, without_tokens(self.env), self.state_dir, self.lane,
-                         repo=job.get("repo"))
+        prs, project = checks.scope(self.hub, job, self._repos)
+        f = checks.facts(prs, self.gh, without_tokens(self.env), self.state_dir, self.lane, repo=job.get("repo"))
         if not checks.gate(self.hub, check, f, now):
             return False
         self.check.update(versions=f["versions"], not_ready=f["waits"])
         if not self._launch_aux(jid, "taskmaster", dict(job, versions=f["versions"]), now, self._check_key(),
-                                agents.prompt("taskmaster", job, extra=checks.text(f)), check=self.check):
+                                agents.prompt("taskmaster", job, extra=checks.text(f, project)), check=self.check):
             raise RuntimeError("the Taskmaster could not be launched")
         return True
 

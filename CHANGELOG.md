@@ -8,6 +8,9 @@
 - In an AI-managed project QA Kevin reviews only risky PRs, in every lane, also where `qa_kevin` is off: critical jobs, a
   handoff line `Risky: yes (<why>)`, and PRs that change sign-in, secrets, data, migrations, money or CI files.
   `opsctl job done` names the reason, and merges the harmless ones. Other jobs keep today's rule (job 175f4879).
+- The Taskmaster checks an AI-managed project once, when all its sections are finished: the project's goal, across the PRs
+  of all its finished jobs. Other jobs are still checked one by one. Needs hub v3.116; with an older hub each job of the
+  project is checked as before (job 175f4879).
 - The credential form works again. Devices stayed on ops-hub client 0.4.1, which has no `sealed-receive`; the normal
   update pass now installs 0.61.0. The note says the client updates itself only when opsctl will replace it (job
   ea9ed263).

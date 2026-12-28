@@ -121,6 +121,18 @@ def facts(prs, gh, env, state_dir, lane=None, here=config.HERE, run=subprocess.r
             "problems": _problems(env, state_dir, lane, run)}
 
 
+def scope(hub, job, repos_of):
+    """(the PR urls this check is about, the project or None). The one check of a managed project, at its end, is about
+    every finished job of the project; `repos_of(job)` gives a job's repos."""
+    project = hub.get_project(job["project_id"]) if job.get("project_id") else {}
+    ended = project.get("verify_requested_at") or project.get("state") == "done"
+    if project.get("mode") != "managed" or not ended:
+        return agents.job_prs(job, repos_of(job)), None
+    others = [hub.job(j["id"]) for j in project["jobs"]
+              if j["state"] == "done" and j["project_role"] != "plan" and j["id"] != job["id"]]
+    return list(dict.fromkeys(u for j in [job] + others for u in agents.job_prs(j, repos_of(j)))), project
+
+
 def decide(f, queued_at, now):
     """("release" | "settle" | "run", why) for a check queued at `queued_at` with these facts."""
     if f["waits"] and now - (seconds(queued_at) or 0) < WAIT_MAX:
@@ -141,12 +153,16 @@ def gate(hub, check, f, now):
     return act == "run"
 
 
-def text(f):
-    """The facts for the Taskmaster's prompt; what a device or a repo wrote is fenced as data."""
+def text(f, project=None):
+    """The facts for the Taskmaster's prompt; what a device or a repo wrote is fenced as data. `project`: of `scope`."""
     lines = ["%s: %s%s" % (p["url"], p["state"], " as %s" % p["sha"] if p["sha"] else "") for p in f["prs"]]
     lines += ["The version of %s to test: %s%s" % (r, sha, " (no install record on this device)"
                                                    if r in f["unrecorded"] else "") for r, sha in f["versions"].items()]
     parts = ["\n".join(lines) or "The job has no pull request."]
+    if project:
+        parts.append("This is the only check of the finished project %s, and the pull requests above are those of all its "
+                     "jobs. Test what the project's goal promises, across all of them, not only this job:\n%s"
+                     % (project["id"], agents.data_block("goal", project.get("goal") or "(none)")))
     if f["waits"]:
         parts.append("Not ready:\n" + agents.data_block("not-ready", "\n".join(f["waits"])))
     if f["problems"]:

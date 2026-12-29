@@ -38,7 +38,7 @@ import sys
 import tarfile
 import time
 
-from opsctl import claude, ref_delete, settings, state
+from opsctl import claude, priorities, ref_delete, settings, state
 from opsctl.hub import HubError
 
 STALE_DAYS = 14
@@ -387,7 +387,7 @@ class Cleaner:
             return
         try:
             j = self.hub.create_job({"flow": "v3", "lane": lane, "repo": repo or "ops/cleaner", "path": ".",
-                                     "title": "cleaner: could not clean", "prompt": text,
+                                     "title": "cleaner: could not clean", "prompt": text, "priority": priorities.NORMAL,
                                      "idempotency_key": "cleaner-%s-%s" % (lane, self.today)})
             self.hub.set_flag(str(j["id"]), "devops", "cleaner: %d item(s) left, see the job's prompt" % len(self.failed))
             self.say("posted %d item(s) to the board (job %s)" % (len(self.failed), j["id"]))

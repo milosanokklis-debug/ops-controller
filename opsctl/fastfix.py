@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import tempfile
 
-from opsctl import claude, jobcli
+from opsctl import claude, jobcli, priorities
 from opsctl.hub import HubError
 from opsctl.jobcli import Refused, _git, _short
 
@@ -147,7 +147,8 @@ def _normal_job(hub, jid, project, repo, topic, title, reason, why, out):
     prompt = ("DevOps wanted to push this as a fast fix for hub job %s, but it is not one, so it needs a normal job.\n\n"
               "Why the fix is needed: %s\n\nWhy it is no fast fix:\n%s" % (jid, reason, "\n".join("- " + w for w in why)))
     try:
-        j = hub.create_project_job(project["id"], title, prompt, "pm:fast-fix-%s-%s" % (jid[:8], topic), repo=repo)
+        j = hub.create_project_job(project["id"], title, prompt, "pm:fast-fix-%s-%s" % (jid[:8], topic),
+                                   priority=priorities.IMPORTANT, repo=repo)
         said = "normal job %s has it" % j["id"]
     except HubError as e:
         said = "and the hub refused a normal job for it: %s" % e

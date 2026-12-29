@@ -13,7 +13,7 @@ import re
 import sys
 import time
 
-from opsctl import console_cli, footprint
+from opsctl import console_cli, footprint, priorities
 from opsctl.agents import data_block
 from opsctl.hub import HubError, Unreachable
 from opsctl.jobcli import Refused, _Parser
@@ -53,6 +53,7 @@ def parser():
     c.add_argument("--repo", help="owner/name; leave it out and the Qualifier picks the repos")
     c.add_argument("--title", required=True)
     c.add_argument("--prompt", required=True)
+    priorities.add_option(c)
     c.add_argument("--related", action="append", help="a related repo (repeatable)")
     c.add_argument("--path", default=".", help="where in the repo the work happens (default .)")
     for name, text in (("submit", "draft -> qualifying"), ("retry", "retry a job")):

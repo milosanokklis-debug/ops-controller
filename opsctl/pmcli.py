@@ -16,7 +16,7 @@ import sys
 import time
 from typing import NamedTuple
 
-from opsctl import ci, config, fastfix, proc, state
+from opsctl import ci, config, fastfix, priorities, proc, state
 from opsctl.agents import board_id, is_plan, job_prs, pm_questions
 from opsctl.claude import RepoError, parse_repo
 from opsctl.hub import HubError, seconds
@@ -24,7 +24,7 @@ from opsctl.jobcli import _ID, ENDED, Refused, _gh, _Parser, request_restart
 from opsctl.projectcli import (CLAIM_PROOF_HELP, CLEARABLE, _limits_list, _read, hold_to_limits, log_change,
                                open_helpmees, pr_state, refuse_owners_question, start_fix_job, with_proof)
 
-BOARD_PRIORITY = {"hub-fixes": 1, "agent-improvement": 3}  # where the hub puts a new job by its priority (v3.103)
+HUB_BOARDS = {"hub-fixes": (0, 1), "general-hub": (2,), "agent-improvement": (3,)}  # the hub lane's board of a new job, by its priority (v3.103)
 RETRYABLE = ("failed", "dead")
 RUNNING = ("qualifying", "building", "review")
 NOT_A_PERSONS = re.compile(r"project:[^:]+:(section|job:pm):|pm:")  # idempotency keys of jobs a plan or a PM started
@@ -80,11 +80,12 @@ def parser():
     n.add_argument("--prompt-file", required=True)
     n.add_argument("--repo", type=_repo)
     n.add_argument("--related-repo", type=_repo, action="append", default=[])
+    priorities.add_option(n)
     action("clear-flag", "clear a settled devops or stalled flag").add_argument("--kind", required=True, choices=CLEARABLE)
     r = action("propose", "file one proposal for the cause that slows a job down or fails it again; cause and numbers come from "
                "the listener")
     r.add_argument("--title", required=True)
-    r.add_argument("--board", choices=sorted(BOARD_PRIORITY), help="who decides it (default: agent-improvement for a slow job, "
+    r.add_argument("--board", choices=("agent-improvement", "hub-fixes"), help="who decides it (default: agent-improvement for a slow job, "
                    "hub-fixes for a repeated failure)")
     d = action("decide", "accept or dismiss an efficiency proposal of this standing board", job=False)
     d.add_argument("--proposal", required=True)
@@ -328,10 +329,14 @@ def _new_job(a):
     if a.seq is None and not x.fault:
         raise Refused("--fault is required: the event key you were started for")
     fault = x.fault if a.seq is None else "message:%d" % a.seq
+    priority, takes = priorities.chosen(x), HUB_BOARDS.get(a.p["id"], priorities.LEVELS)
+    if priority not in takes:
+        raise Refused("on the hub lane the priority picks the board: board %s takes --priority %s"
+                      % (a.p["id"], " or ".join(map(str, takes))))
     if a.p.get("standing"):
-        create = lambda prompt, key: _start_on_standing_board(a.hub, a.p, x, prompt, key)
+        create = lambda prompt, key: _start_on_standing_board(a.hub, a.p, x, prompt, key, priority)
     else:
-        create = lambda prompt, key: a.hub.create_project_job(a.p["id"], x.title, prompt, key, repo=x.repo,
+        create = lambda prompt, key: a.hub.create_project_job(a.p["id"], x.title, prompt, key, priority=priority, repo=x.repo,
                                                               related_repos=x.related_repo)
     if a.seq is None:
         key = "pm:%s:%s" % (a.p["id"], x.fault) if a.p.get("standing") else "pm:" + x.fault
@@ -359,9 +364,9 @@ def _start_ordered(a, prompt, create):
     raise Refused("message %d already started %d new jobs, the most one message can" % (a.seq, JOBS_PER_MESSAGE))
 
 
-def _start_on_standing_board(hub, p, args, prompt, key):
+def _start_on_standing_board(hub, p, args, prompt, key, priority):
     body = {"flow": "v3", "lane": p["lane"], "path": ".", "title": args.title, "prompt": prompt,
-            "priority": BOARD_PRIORITY.get(p["id"], 2), "idempotency_key": key}
+            "priority": priority, "idempotency_key": key}
     repo = args.repo or next(iter(p["repos"]), None)
     body.update({k: v for k, v in (("repo", repo), ("related_repos", args.related_repo)) if v})
     j = hub.create_job(body)

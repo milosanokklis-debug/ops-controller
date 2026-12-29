@@ -7,7 +7,7 @@ import json
 import os
 import sys
 
-from opsctl import ci, config, direction, limits, proof, qa, rescap, rules, searchcap
+from opsctl import ci, config, direction, limits, priorities, proof, qa, rescap, rules, searchcap
 from opsctl.hub import HubError
 from opsctl.jobcli import (NOT_ACHIEVED, PROOF_HELP, _ID, Refused, _Parser, _claim_items, _estimate, _gh,
                            _old_hub_field, _qa_why, estimate_args)
@@ -30,7 +30,7 @@ MANAGERS = ("manager", "pm")
 CHANGE_KINDS = ("note", "scope", "job")
 MAX_TRIES = 3
 LOCKED_STATES = ("done", "active")
-SECTION_FIELDS = ("title", "summary", "repo", "related_repos", "depends_on")
+SECTION_FIELDS = ("title", "summary", "repo", "related_repos", "depends_on", "priority")
 CLEARABLE = ("devops", "stalled")  # the hub lets only a person clear helpmee
 AUTO_ONLY = {"answer", "clear-flag", "verify", "finish"}
 RED = 3
@@ -46,7 +46,8 @@ def parser():
     d.add_argument("--base-version", required=True, type=int)
     d.add_argument("--note")
     s = sub.add_parser("put-sections", help="replace the ordered sections: a JSON array of "
-                       "{key, title, summary, repo, related_repos?, depends_on?}")
+                       "{key, title, summary, repo, priority, related_repos?, depends_on?}; a stored section sent without a "
+                       "priority keeps its own")
     s.add_argument("--file", required=True)
     estimate_args(s)
     t = sub.add_parser("start-sections", help="mark ready sections to start together when the project runs "
@@ -69,6 +70,7 @@ def parser():
     n.add_argument("--prompt-file", required=True)
     n.add_argument("--repo")
     n.add_argument("--related-repo", action="append", default=[])
+    priorities.add_option(n)
     r = sub.add_parser("retry", help="manager: start a failed section again (only below %d tries)" % MAX_TRIES)
     r.add_argument("--key", required=True)
     r.add_argument("--text", required=True, help="why a retry should work this time")
@@ -195,6 +197,9 @@ def _run(argv, env, hub, out, gh):
             raise Refused("%s is not JSON: %s" % (args.file, e))
         if not isinstance(sections, list):
             raise Refused("%s must hold a JSON array of sections" % args.file)
+        if not limited:
+            p = hub.get_project(pid)
+        _section_priorities(p, sections)
         estimate = _estimate(args)
         if limited:
             _manager_sections_ok(p, sections)
@@ -235,8 +240,9 @@ def _run(argv, env, hub, out, gh):
             raise
         out.write("marked to start together: %s\n" % " ".join(args.key))
     elif args.action == "new-job":
+        priority = priorities.chosen(args)
         j = start_fix_job(hub, p, args, jid, lambda prompt: hub.create_project_job(
-            pid, args.title, prompt, "pm:" + args.fault, repo=args.repo, related_repos=args.related_repo))
+            pid, args.title, prompt, "pm:" + args.fault, priority=priority, repo=args.repo, related_repos=args.related_repo))
         hub.add_project_change(pid, "job", say("job %s for %s: %s" % (j["id"], args.fault, args.title)), job_id=j["id"])
         out.write("job %s\n" % j["id"])
     elif args.action == "retry":
@@ -376,6 +382,17 @@ def start_fix_job(hub, p, args, flag_job, create, ordered=False):
 def _flags(p, section):
     jid = (section.get("job") or {}).get("id")
     return next((j.get("flags") or [] for j in p.get("jobs") or [] if j.get("id") == jid), [])
+
+
+def _section_priorities(p, sections):
+    """Each section's job gets its section's priority: a new section names one, a stored one keeps its own."""
+    stored = {s["key"]: s.get("priority") for s in p["sections"]}
+    for s in (s for s in sections if isinstance(s, dict)):
+        key = s.get("key")
+        if "priority" in s or key not in stored:
+            priorities.check(s.get("priority"), "the `priority` of section %s" % key)
+        elif stored[key] is not None:  # a hub before v3.120 has none
+            s["priority"] = stored[key]
 
 
 def _section_fields(s):

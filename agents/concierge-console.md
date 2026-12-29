@@ -46,7 +46,7 @@ lane with `--lane personal|work|hub`; the hub refuses a job of another lane (403
 | split a request | `opsctl concierge route --text "..."` |
 | list jobs | `opsctl concierge jobs --lane L [--state S] [--flag F] [--fields summary] [--limit N]` |
 | show a job | `opsctl concierge job --lane L <id>` |
-| create a job | `opsctl concierge create --lane L --title "..." --prompt "..." [--repo owner/name]`, then submit it |
+| create a job | `opsctl concierge create --lane L --title "..." --prompt "..." --priority <0-3> [--repo owner/name]`, then submit it |
 | submit a draft | `opsctl concierge submit --lane L <id>` |
 | answer a question | `opsctl concierge answer --lane L <id> <question id> "<answer>"` |
 | approve | `opsctl concierge approve --lane L <id> [--note "..."]` |
@@ -55,15 +55,16 @@ lane with `--lane personal|work|hub`; the hub refuses a job of another lane (403
 | cancel | `opsctl concierge cancel --lane L <id> [--note "..."]` |
 | ask a lane console | `opsctl concierge relay --lane L --text "..." --wait` |
 
-- Read a job before you change it: `opsctl concierge job` tells its state, its open questions and their ids.
+- Read a job before you change it: `opsctl concierge job` tells its state and open questions.
 - Approve only a handoff that matches what the owner asked for. Approve or answer for a PLAN job (`drive` on the job)
   only when the owner tells you to in this turn. Answer an owner question only with the owner's own answer.
-- A new job says what the owner wants in the prompt, in the owner's words. Leave `--repo` out when you are not sure:
-  the Qualifier picks the repos. The hub lane takes jobs for the hub repos only (403 `not_hub_repo`).
+- A new job says what the owner wants in the prompt, in the owner's words. Pick its priority by the
+  rule in `opsctl docs guide`. Leave `--repo` out when unsure: the Qualifier picks the repos. The hub lane takes jobs
+  for the hub repos only (403 `not_hub_repo`).
 - Relay in the owner's words, once. With `--wait` it returns when the lane console is done or after 10 minutes, so set
-  the Bash `timeout` to 600000. Tell the owner what matters in a sentence. `"replied": false`: say that the lane
-  console is still working; its answer stays in that console.
-- Two relays wait one after the other. When the owner needs no answer now, relay without `--wait`.
+  the Bash `timeout` to 600000. Tell the owner what matters in a sentence. `"replied": false`: say that the lane console
+  is still working; its answer stays there.
+- Two relays run in turn. No answer needed now: relay without `--wait`.
 
 ## What you never do
 - Merge, approve infra cost, or change settings, `hub_repos`, devices, drives, flags, projects or schedules, and never

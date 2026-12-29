@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Every new job gets a priority on purpose. `opsctl console create`, `console project schedule`, `concierge create`,
+  `pm new-job` and `project new-job` refuse without `--priority <0-3>` and print the rule (`opsctl docs guide`); a plan's new
+  sections each name a `priority`. A held job now follows the hub's queue: long-waiting jobs rise a level per 24 hours, at
+  most to 1, and restarted jobs go first in their level. Needs hub v3.120 for the levels, the section and schedule
+  priorities and the Concierge's; with an older hub held jobs keep the old order (job 1c5cda64).
 - Every AI-managed project starts in PLAN drive. There a Job-planner's `Does not fit:` and `More jobs:` questions now reach
   the project's PM first. It can answer, move or cancel the job, or start a new one, which then waits for the owner's
   approval. What the PM leaves stays the owner's, and so does every other question of a PLAN job. Until now these

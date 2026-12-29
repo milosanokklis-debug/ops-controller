@@ -19,7 +19,7 @@ import os
 import sys
 from urllib.parse import quote, urlencode
 
-from opsctl import attachments, lane_mcp, settings
+from opsctl import attachments, lane_mcp, priorities, settings
 from opsctl.agents import AUDITORS, data_block
 from opsctl.hub import FLAGS, HubError
 from opsctl.jobcli import Refused, _Parser
@@ -42,7 +42,8 @@ def parser():
     c.add_argument("--prompt")
     c.add_argument("--related", action="append", help="a related repo (repeatable)")
     c.add_argument("--path", default=".", help="where in the repo the work happens (default .)")
-    c.add_argument("--json", help="the whole JobInput as JSON; - reads stdin")
+    c.add_argument("--json", help="the whole JobInput as JSON, `priority` included; - reads stdin")
+    priorities.add_option(c)
     c.add_argument("--drive", choices=("plan", "auto"), help="plan: the owner shapes the plan with the Qualifier and "
                    "allows the merge; auto (the hub's default): the agents run it end to end")
     pr = sub.add_parser("project", help="start a hub project in this lane (PLAN drive); in a project console: "
@@ -56,6 +57,7 @@ def parser():
     sc.add_argument("--weekday", help="mon..sun, weekly only")
     sc.add_argument("--title", required=True)
     sc.add_argument("--prompt", required=True)
+    priorities.add_option(sc)
     pr.add_parser("schedules", help="a project's schedules").add_argument("id")
     us = pr.add_parser("unschedule", help="stop a schedule")
     us.add_argument("id")
@@ -174,6 +176,9 @@ def route(a, stdin, lane, project=None):
                 body["related_repos"] = list(a.related)
         if a.drive:
             body["drive"] = a.drive
+        if a.priority is not None or not a.json:
+            body["priority"] = priorities.chosen(a)
+        priorities.check(body.get("priority"), "--priority (or `priority` in --json)")
         body.setdefault("flow", "v3")
         body.setdefault("lane", lane)
         if not body.get("path"):
@@ -202,7 +207,8 @@ def route(a, stdin, lane, project=None):
             return "GET", base, None
         if a.action == "unschedule":
             return "DELETE", "%s/%s" % (base, _q(a.schedule)), None
-        body = {"cadence": a.cadence, "at_hhmm": a.at, "title": a.title, "prompt": a.prompt}
+        body = {"cadence": a.cadence, "at_hhmm": a.at, "title": a.title, "prompt": a.prompt,
+                "priority": priorities.chosen(a)}
         if a.weekday:
             body["weekday"] = a.weekday
         return "POST", base, body

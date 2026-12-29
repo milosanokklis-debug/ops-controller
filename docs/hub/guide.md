@@ -51,6 +51,22 @@ AUTO project sections itself. A failed run or an expired lease puts a `building`
 Drive: `auto` (default) runs as above. In `plan` the owner shapes the handoff with the Qualifier in the job's chat.
 The Builder works the same in both.
 
+## Priority and the queue
+
+Every new job gets a priority on purpose. Each command that creates one needs `--priority <0-3>` (a plan's sections: a
+`priority` each):
+- 0 critical: the hub or a lane is down, a security hole, data loss, wrong live data
+- 1 important: an important fix, or something that blocks other work
+- 2 normal
+- 3 nice to have
+
+A priority the owner sets always wins; no agent changes it afterwards.
+
+Each lane works its queue in one order: by level, then jobs that were started before and went back to waiting, then the
+oldest. A job's level starts at its priority and goes up one for each full 24 hours it waits for an agent, at most to 1. Its
+priority stays as it was set. Only a job set to 0 is ever at 0. Time spent waiting for the owner does not count. A running
+job is never stopped for a more urgent one.
+
 ## Light and critical mode
 
 The Qualifier picks the mode. A Builder may raise it (`opsctl job mode critical`); it is never lowered.

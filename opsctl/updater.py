@@ -21,7 +21,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from fnmatch import fnmatch
 
-from opsctl import claude, codemap, config, instance, proc, revision, settings, state, workspace
+from opsctl import claude, codemap, config, instance, priorities, proc, revision, settings, state, workspace
 from opsctl.accounts import GitHub
 from opsctl.hub import HubError
 
@@ -1301,7 +1301,7 @@ class Updater:
                                                      "".join("\n- the owner's to fix: " + x for x in owner)))
             body = {"flow": "v3", "repo": "milosanokklis-debug/ops-controller", "path": ".",
                     "title": "update: %s needs attention" % self.device, "prompt": text[:4000],
-                    "idempotency_key": idem, "lane": self.lane}
+                    "idempotency_key": idem, "lane": self.lane, "priority": priorities.IMPORTANT}
             try:
                 j = self.hub.create_job(body)
                 if j.get("state") in ("cancelled", "done"):  # the key's earlier job was closed: this is a recurrence

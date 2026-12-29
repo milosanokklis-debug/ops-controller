@@ -46,7 +46,7 @@ job is held against it, so it is narrow enough to turn a job away. At most 4000 
   why, conventions, acceptance criteria (the PM checks them at the end), risks, and the expected cost. Job-planners and
   Builders read it: write what they cannot work out from one repo.
 - The sections in order, a JSON array. Each has `key` (1 to 40 of `a-z0-9-`), `title`, `summary` (the job's prompt: what to
-  build and how it is checked, enough on its own), `repo`, and when needed `related_repos` and `depends_on` (keys that must be
+  build and how it is checked, enough on its own), `repo`, `priority` (0 to 3, rule: `opsctl docs guide`), and when needed `related_repos` and `depends_on` (keys that must be
   done first; no cycle). One section is one Builder job: one PR per repo, at most about a day of work.
 - The first jobs: Start project starts the first section, and the hub then starts one after another. Several sections without
   a `depends_on` can start together when they are marked (part 4, step 5).

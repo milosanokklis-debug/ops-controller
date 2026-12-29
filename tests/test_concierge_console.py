@@ -185,8 +185,15 @@ class Definition(unittest.TestCase):
 
     def test_every_lane_command_is_listed(self):
         self.has(*("opsctl concierge %s" % c for c in ("route", "jobs", "job", "create", "submit", "answer", "approve",
-                                                      "reject", "retry", "cancel", "relay")))
-        self.has("--lane personal|work|hub", "--wait")
+                                                      "reject", "retry", "cancel", "relay", "projects", "project show",
+                                                      "project create")))
+        self.has("--lane personal|work|hub", "--wait", "[--project <id>]", "--goal")
+
+    def test_starting_a_project_and_its_drive_stay_the_owners(self):
+        never = self.body.split("## What you never do")[1].split("## ")[0]
+        for n in ("start a project", "drives", "limits"):
+            with self.subTest(n):
+                self.assertIn(n, never)
 
     def test_it_routes_first_and_acts_per_part_naming_the_lane(self):
         self.assertLess(self.body.index("opsctl concierge route"), self.body.index("opsctl concierge approve"))

@@ -57,7 +57,8 @@ class TestDefinition(unittest.TestCase):
                 self.assertIn(needle, self.body)
 
     def test_lists_the_project_commands(self):
-        for needle in ("opsctl console project create", "opsctl console projects", "PLAN drive", "Project-Planner", "--brief"):
+        for needle in ("opsctl console project create", "opsctl console projects", "PLAN drive", "Project-Planner", "--brief", "--goal",
+                       "opsctl console project show <id>", "[--project <id>]"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, self.body)
 
@@ -142,6 +143,37 @@ class TestOwnerLikesASite(unittest.TestCase):
         with open(os.path.join(ROOT, "docs", "owner-steps.md")) as f:
             text = f.read()
         self.assertRegex(" ".join(text.split()), r"tell the lane console .{0,80}I like")
+
+
+BOARD_HEADING = "## Which board a new job goes to\n"
+
+
+def board_rule(name):
+    """The agent's routing rule, on one line."""
+    return " ".join(agent_text(name).partition(BOARD_HEADING)[2].split("\n## ")[0].split())
+
+
+class TestBoardRule(unittest.TestCase):
+    """The Concierge and the lane consoles choose the board of a new job the same way."""
+
+    def test_both_agents_have_the_same_rule(self):
+        self.assertTrue(board_rule("lane-console.md"))
+        self.assertEqual(board_rule("lane-console.md"), board_rule("concierge-console.md"))
+
+    def test_it_covers_the_four_cases_and_says_the_choice(self):
+        for name in ("lane-console.md", "concierge-console.md"):
+            rule = board_rule(name)
+            for needle in ("open projects", "`project show <id>`", "`create --project <id>`", "several jobs", "none fits",
+                           "`project create`", "`--goal`", "small one-off", "standing board", "fit equally well",
+                           "ask which", "in one line", "can move the job", "Start project", "data"):
+                with self.subTest(agent=name, needle=needle):
+                    self.assertIn(needle, rule)
+
+    def test_no_text_says_projects_are_out_of_reach(self):
+        lane, concierge = (" ".join(agent_text(n).split()) for n in ("lane-console.md", "concierge-console.md"))
+        self.assertNotIn("only when he asked. `opsctl console projects`", lane)
+        self.assertNotIn("(a fix on its PC, a project,", concierge)
+        self.assertNotIn("flags, projects or schedules", concierge)
 
 
 RULE_NEEDLES = ("git stash", "git clean", "git reset", "checkout", "skipped_dirty")

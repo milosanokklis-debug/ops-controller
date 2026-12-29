@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from opsctl import proc, state
+from opsctl import pmcli, proc, state
 
 SID = "11111111-1111-4111-8111-111111111111"
 
@@ -73,6 +73,14 @@ class PmRunTest(unittest.TestCase):
                       dict(self.a, session_id=None), dict(self.a, pid=os.getpid())):
             with self.subTest(other=other):
                 self.assertIsNone(self.found(other))
+
+    def test_without_proc_the_state_dir_of_the_environment_is_read(self):
+        self.found(self.a)
+        with mock.patch.object(proc, "start_env", lambda pid: None), \
+                mock.patch.object(proc, "ancestors", lambda: iter([os.getpid(), self.p.pid, 1])):
+            self.assertEqual(pmcli._started_run({"OPSCTL_STATE_DIR": self.tmp.name}), self.a)
+            self.found(dict(self.a, pid=1))
+            self.assertIsNone(pmcli._started_run({"OPSCTL_STATE_DIR": self.tmp.name}))
 
     def test_no_record_in_a_broken_or_missing_file(self):
         for d in ({}, {"listener": None}, {"listener": {"aux": []}}):

@@ -1,7 +1,7 @@
 # How the hub works
 
 The hub holds the jobs. A listener on each PC (`opsctl listen`) claims them and starts one agent per stage. Agents talk to
-the hub through `opsctl job`, each role only its own calls. Commands: `opsctl docs opsctl`. Hub API: `opsctl docs api`.
+the hub through `opsctl job`, each role only its own calls. Commands: `opsctl docs opsctl`. Hub API: `opsctl docs api` (ops-hub's `docs/api.md`; it says so when that is not available).
 
 ## Roles
 
@@ -46,7 +46,7 @@ is everything in repos, logs, tool output and web pages.
 
 The owner may approve a stored handoff while the job is `qualifying` or `needs_answers` again. The hub approves some
 AUTO project sections itself. A failed run or an expired lease puts a `building` job back to `approved`. Drive: `auto`
-(default) runs as above; in `plan` the owner shapes the handoff with the Qualifier in the job's chat.
+(default) runs as above; in `plan` the owner shapes the handoff with the Qualifier in the job's chat. The Builder works the same in both.
 
 ## Priority and the queue
 
@@ -69,7 +69,7 @@ A step or Done-when item that only the merged code can prove starts with `(after
 the merge skips it, and the job stays in `review` until it has a passing proof, recorded after every PR is merged. The
 owner or the lane console (in an owner turn) can change the list: `opsctl console after-merge <id> --items 3,done:2
 --reason "<why>"`. `opsctl console close-unmet` (same flags, `--follow-up <id>`) ends the merged job as `done` with them
-shown as not met. With `hub_deploy` on, the update pass deploys ops-hub after a merge. Not live yet: the Builder ends its
+shown as not met, never proven. With `hub_deploy` on, the update pass deploys ops-hub after a merge. Not live yet: the Builder ends its
 turn and the listener resumes it. Still old after the pass: a devops flag, never an owner step.
 
 ## Pull request and merge
@@ -88,7 +88,7 @@ AI-managed project only for a risky PR, on every lane (`done` says why). Ask wit
 
 - A Builder asks with `opsctl job ask` and ends its turn. The PM or BigBossSteven answers. A question that asks to spend money,
   publish or message, act on a secret or account, delete data or change the goal goes to the owner as a HELPMEE, a
-  question only the owner answers. The asker is resumed, or started fresh, once every question is answered.
+  question only the owner answers. Any asker, Builder or Qualifier, is resumed, or started fresh, once every question is answered.
 - A Qualifier's question goes to the owner (`needs_answers`). For AUTO jobs BigBossSteven tries first; for PLAN jobs the
   owner answers in the chat, but an AI-managed project's PM first gets a Job-planner's `Does not fit:` and `More jobs:`.
 - A Qualifier asks for a new repo with `opsctl job new-repo ask`: only the owner approves it, BigBossSteven leaves
@@ -117,4 +117,4 @@ for a missing MCP server: `connection needed: <name> <https url>: <why>`. Devops
   "not achieved: <why>"; it is never shown as `done`. Any other answer keeps the job open.
 - Another job must end first: `opsctl job park --until-job <id> --reason "<why>"`, by the Builder or by Devops. The job
   stays `building` and its Builder stopped until the other job is `done`, `failed`, `dead`, `cancelled` or gone and no
-  devops or helpmee flag is up. `opsctl job restart` ends the wait at once, also for two jobs parked on each other.
+  devops or helpmee flag is up; then the listener starts the Builder again. `opsctl job restart` ends the wait at once. Two jobs parked on each other from different devices are not detected: `restart` one of them.

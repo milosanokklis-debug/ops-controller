@@ -453,10 +453,10 @@ class CheckTest(ManagerCase):
         for text in ("please pay for the API plan with the credit card", "NEW REPO o/new", "ART DIRECTION (round 1): Which look?",
                      "NOT ACHIEVED: no result"):
             self.assertEqual(self.run_(*self.answer("yes", text))[0], 2, text)
-        self.p["drive"] = "plan"
+        self.p["state"] = "planning"
         self.assertEqual(self.run_(*self.answer())[0], 2)
         self.assertEqual(self.run_(*self.sections({"key": "c", "title": "C", "summary": "c", "repo": "o/main"}))[0], 2)
-        self.p["drive"] = "auto"
+        self.p["state"] = "active"
         self.p["sections"][0]["tries"] = projectcli.MAX_TRIES
         self.assertEqual(self.run_("retry", "--key", "a", "--text", "again")[0], 2)
         self.assertEqual((self.hub.writes(), self.flags()), ([], []))

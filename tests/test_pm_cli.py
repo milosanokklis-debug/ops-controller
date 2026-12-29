@@ -894,10 +894,10 @@ class ProjectCommandsTest(PmCase):
                                "--estimate-reason", "x")
         self.assertEqual(rc, 2, out)
 
-    def test_verify_and_finish_in_an_auto_project(self):
+    def test_verify_and_finish_once_the_project_is_started(self):
         self.gh = lambda argv: (0, "main") if argv[0] == "repo" else (0, "[]")
         self.assertEqual(self.project("verify")[0], 0)
-        self.p["drive"] = "plan"
+        self.p["state"] = "planning"
         for argv in (("verify",), ("finish", "--proof-file", self.file("ok"))):
             self.assertEqual(self.project(*argv)[0], 2)
 

@@ -981,13 +981,13 @@ class ManagedEvents(ManagedProject, Events, PmCase):
 
 
 class PlanDrive(ManagedProject, PmCase):
-    """Job 6f312a72: every project starts in PLAN drive. There a Job-planner's two questions go to the PM, then to the owner."""
+    """Job 6f312a72: a PLAN job of a project in planning. A Job-planner's two questions go to the PM, then to the owner."""
     standing = False
     TWO = ("Does not fit: this is no reading list work. Default: cancel it.", "More jobs: a login page. Default: yes.")
 
     def make_board(self, mode="managed"):
         super().make_board()
-        self.w.projects[self.board].update(mode=mode, drive="plan")
+        self.w.projects[self.board].update(mode=mode, state="planning", drive="plan")
         self.on_board.update(drive="plan")
 
     def asks(self, text, agent="job-planner", **kw):
@@ -1088,9 +1088,10 @@ class PlanDrive(ManagedProject, PmCase):
             f.write("Add a login page.")
         self.act("new-job", "--fault", "question:" + qid, "--title", "Login", "--prompt-file", prompt, "--why", "the goal needs it")
         new = next(j for j in self.w.jobs.values() if j["title"] == "Login")
-        self.assertEqual((new["state"], new["drive"]), ("qualifying", "plan"))
+        self.assertEqual((new["state"], new["drive"]), ("qualifying", "auto"))
         new["state"] = "awaiting_approval"
         self.assertIn("only the owner approves it", self.refused("approve", "--job", new["id"], "--why", "y"))
+        self.assertEqual(new["state"], "awaiting_approval")
         self.act("cancel", "--job", jid, "--why", "nobody needs it")
         self.assertEqual(self.w.jobs[jid]["state"], "cancelled")
 

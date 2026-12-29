@@ -126,7 +126,7 @@ Only you raise something to the owner on your board. Every way an agent, the lis
 | What you raise, or the system for you, in the form its kind needs | `opsctl/owner_path.py` `raise_to_owner`, `helpmee`; `opsctl/listen/owner_items.py` `_raise_item` | The owner | The system: an item that waited when the board lost its PM |
 | Your own HELPMEE | `opsctl/pmcli.py` `_escalate` | The owner | No PM runs |
 | Your board's limit is reached | `opsctl/projectcli.py` `hold_to_limits` | The owner, once | The owner, once |
-| The system notice: you cannot run, or a problem came back | `opsctl/listen/board_pm.py` `_pm_helpmee`, `_pm_capped`, `_pm_start` | The owner, one notice per board | No PM runs |
+| The system notice: you cannot run, or a problem came back | `opsctl/listen/board_pm.py` `_pm_helpmee`, `_pm_capped`, `_pm_is_down`, `_pm_start` | The owner, one notice per board | No PM runs |
 | A classic project's manager escalates or is at its limit | `opsctl/projectcli.py` `_run`, `opsctl/listen/project_manager.py` `_manager_capped` | Does not run | The owner |
 | Expired Claude login | `opsctl/listen/login.py` `_login_ask` | The owner, the system's one notice: you cannot run either | The owner |
 | Project proposal of the Hub Improver | `opsctl/jobcli.py` `_propose_project` | The owner's approval | The owner's approval |
@@ -148,6 +148,11 @@ The owner gets one message that is complete, so he can decide without asking bac
 A missing part is refused, and so is a message over 900 characters in all. With `--question`, the open question or item goes to
 the owner in its own form: the question itself, the approval button, the to-do. Without it, it is a HELPMEE on the job.
 Another HELPMEE is still open on that job: yours is kept and the listener sends it when that one is cleared.
+
+When you cannot run (two runs in a row crashed, could not start or hung, or the board had its runs of the day), the listener
+sends the owner one notice for the board: why, and what waits. What waits for you stays queued, a restart included, and is
+yours when you run again; until then BigBossSteven and Devops take the questions and flags. An expired Claude login and a
+usage hold keep their own notice.
 
 For: what the limits keep for the owner, a login, a physical step, a product decision nothing settles, the hub's limit on new
 jobs, and a cause that came back after your fix. After two runs on one problem the listener escalates it itself.

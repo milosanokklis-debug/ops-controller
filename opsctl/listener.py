@@ -181,6 +181,8 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.pm_jobs = {}      # standing board -> an open job of it, or its last one: a message's run needs one (saved)
         self.pm_runs = {}      # board -> [UTC day, PM runs that day] (saved)
         self.pm_tries = {}     # problem -> PM runs on it (saved)
+        self.pm_down = {}      # board -> {n, why, until, told}: its PM's runs failed n times in a row (saved)
+        self.launch_error = "" # why the last Steven, Devops or PM run did not start
         self.fast_fixes = {}   # id -> its entry (fast_fix._entry) of a managed project's fast fix that has not ended (saved)
         self.pm_unread, self.pm_waits = [], set()  # owner messages not read; those logged as waiting (memory only)
         self.pm_seen = set()   # the flag and question events this poll still shows (memory only)

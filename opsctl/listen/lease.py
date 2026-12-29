@@ -20,7 +20,7 @@ class LeaseMixin:
                 "scribe_q": self.scribe_q,
                 "project_seen": self.project_seen, "manager_q": self.manager_q, "manager_runs": self.manager_runs,
                 "pm_q": self.pm_q, "pm_watch": self.pm_watch, "pm_jobs": self.pm_jobs, "pm_runs": self.pm_runs,
-                "pm_tries": self.pm_tries, "pm_routes": self.pm_routes, "efficiency": self.efficiency, "fast_fixes": self.fast_fixes,
+                "pm_tries": self.pm_tries, "pm_down": self.pm_down, "pm_routes": self.pm_routes, "efficiency": self.efficiency, "fast_fixes": self.fast_fixes,
                 "progress": self.progress, "audit": self.audit,
                 "selftest_tried": self.selftest_tried,
                 "build_full": full, "build_blocked": self._build_blocked(full),
@@ -43,8 +43,8 @@ class LeaseMixin:
         self.project_seen = {k: v for k, v in (d.get("project_seen") or {}).items() if isinstance(v, str)}
         self.manager_q = {k: v for k, v in (d.get("manager_q") or {}).items() if isinstance(v, dict) and isinstance(v.get("job"), dict)}
         self.manager_runs = {k: v for k, v in (d.get("manager_runs") or {}).items() if isinstance(v, list) and len(v) == 2}
-        self.pm_q, self.pm_watch, self.pm_jobs, self.pm_runs, self.pm_tries = (
-            dict(d.get(k) or {}) for k in ("pm_q", "pm_watch", "pm_jobs", "pm_runs", "pm_tries"))
+        self.pm_q, self.pm_watch, self.pm_jobs, self.pm_runs, self.pm_tries, self.pm_down = (
+            dict(d.get(k) or {}) for k in ("pm_q", "pm_watch", "pm_jobs", "pm_runs", "pm_tries", "pm_down"))
         self.fast_fixes = {k: v for k, v in (d.get("fast_fixes") or {}).items() if isinstance(v, dict) and isinstance(v.get("f"), dict)}
         self.pm_routes = d.get("pm_routes") or None  # a hub that refused may be updated now
         self.efficiency = efficiency.saved(d.get("efficiency"))
@@ -62,6 +62,8 @@ class LeaseMixin:
                 if (a.get("role") == "pm" and self._limit_hit(a.get("log"), now)) \
                         or self._login_hit(a.get("job_id"), a.get("role"), a.get("log"), now):
                     self._try_back(a)
+                elif a.get("role") == "pm":
+                    self._pm_ended(a, None, False, now)
         self.check = d.get("check")
         self._audit_adopt(d.get("audit"))
         saved = d.get("slots") or {}

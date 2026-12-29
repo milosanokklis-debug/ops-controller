@@ -43,8 +43,10 @@ class PmDown:
         self.assertEqual(len(owner_path.items(self.sd)), 3)
         before = len(self.pms())
         self.runs_again()
-        self.run_for(3700)
-        self.assertGreater(len(self.pms()), before)
+        for _ in range(75):  # a run that hangs is stopped first, and the next one is due an hour later
+            if len(self.pms()) == before:
+                self.run_for(100)
+        self.assertEqual(len(self.pms()), before + 1)
         for text in WAITING:
             self.assertIn(text, self.said())
         self.one_notice(why)
@@ -169,7 +171,8 @@ class PmDown:
     def test_an_expired_login_adds_no_notice(self):
         self.three_wait()
         self.runs_end(1)
-        self.L._login_hit = lambda *a: setattr(self.L, "login_hold", {"at": self.w.now, "probe_at": self.w.now + 10 ** 6}) or True
+        self.L._login_hit = lambda *a: setattr(self.L, "login_hold", {
+            "jobs": [], "refused": [], "asked": True, "repeats": 0, "probe_at": self.w.now + 10 ** 6}) or True
         self.run_for(3 * 3600)
         self.assertEqual([f for f in self.helpmees() if "project manager" in f["reason"]], [])
         self.assertEqual((len(self.pms()), self.L.pm_down), (1, {}))

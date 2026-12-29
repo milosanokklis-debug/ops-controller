@@ -44,6 +44,7 @@ class AuxMixin:
         try:
             cwd, overlay = self.prepare(job, role)
         except Exception as e:
+            self.launch_error = str(e)
             self.log("job %s: cannot prepare for %s: %s" % (jid, role, e))
             return None
         sid = self.new_sid()
@@ -55,6 +56,7 @@ class AuxMixin:
             env.update({k: v for k, v in (overlay or {}).items() if k != "GH_TOKEN"}, **board_env)
             h = self.launcher.launch(cmd, env)
         except Exception as e:
+            self.launch_error = str(e)
             self.log("job %s: launch of %s failed: %s" % (jid, role, e))
             return None
         k = "%s:%s" % (jid, role)

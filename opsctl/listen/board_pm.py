@@ -8,15 +8,20 @@ wait in pm_q (saved) until their run ended. A run counts in tries as `pm:<event>
 Limits: PM_RUNS a board and UTC day (pm_runs, saved); at the cap the owner gets one HELPMEE that day, a project's events
 and owner messages wait for the next day, the rest of a standing board takes today's path. RETURNS runs on one problem (a
 job and kind; pm_tries, saved): the next return is one HELPMEE and no run, and the flag takes today's path.
+A run that crashed, could not start or was stopped after AUX_MAX is a day's run but no try on its problem: what only the PM
+takes stays queued, a question or flag takes today's path. BROKEN of them in a row on a board (pm_down, saved) are one
+notice to the owner with why and what waits, then one attempt per DOWN_WAIT until a run ends well.
 Every run gets what the board's PM remembers, one that an owner message started also the chat and the results of earlier
 runs (hub v3.113); such a run starts before the board's other events. An owner message on a board with no job known here
 reads that board once; with no job at all it gets NO_JOB_REPLY, once, and waits.
 Hub reads: the unread messages once per full job list, a board job that left the open list once, the chat once per run. A classic project, a
 hub before v3.109 and standing_board_pm false keep today's path.
 """
-from opsctl import agents, limits, managed, rules
+import os
+
+from opsctl import agents, limits, managed, rules, runs
 from opsctl.hub import HubError, seconds
-from opsctl.listen.common import ENDED, MERGE_REFUSED, _active, _day, update_notice
+from opsctl.listen.common import AUX_MAX, ENDED, MERGE_REFUSED, _active, _day, update_notice
 from opsctl.listen.fast_fix import FLAG
 from opsctl.listen.owner_items import ITEM, RETURNS, problem
 from opsctl.listen.project_scribe import JOB_KEYS
@@ -24,8 +29,10 @@ from opsctl.pmcli import PREFIX, RETRYABLE
 
 PM_JOB_KEYS = JOB_KEYS + ("board_id",)
 PM_RUNS = 20
+BROKEN, SOON, DOWN_WAIT = 2, 300, 3600  # failed runs in a row before the owner hears of it; seconds to the next attempt
 NEVER_A_RETURN = ("message", "review", "verify")  # each one is new work, not a problem that came back
 TEXT_MAX = 4000
+WAITING_MAX = 5  # events a notice names
 NO_JOB_REPLY = ("Your message is kept. The project manager starts once this board has a job, and reads it then. "
                 "(Automatic reply)")
 PROJECT_ONLY = ("qa-fail",)
@@ -52,7 +59,7 @@ def _about(job, text):
 
 class BoardPmMixin:
     """Methods of Listener (opsctl/listener.py); its state: pm_q, pm_watch, pm_jobs, pm_runs, pm_tries,
-    pm_routes (saved), pm_unread, pm_waits, pm_seen (memory)."""
+    pm_down, pm_routes (saved), pm_unread, pm_waits, pm_seen (memory)."""
 
     def _has_pm(self, job):
         """Whether the job's board has a PM, from what is known here: no hub read."""
@@ -88,7 +95,7 @@ class BoardPmMixin:
         self.pm_seen.add(key)
         if self._pm_held(key, now):
             return True
-        if self.tries.get(key) or (pid and self._manager_blocked(now)) or (not pid and self._pm_capped(job, [event], now)):
+        if self.tries.get(key) or (pid and self._manager_blocked(now)) or (not pid and self._pm_capped(job, now, event)):
             return False
         self._pm_event(key, event, job, jid, "Job %s (%s): %s." % (jid, agents._one(job.get("state"), 20), WHAT[kind]),
                        _about(job, text))
@@ -129,13 +136,17 @@ class BoardPmMixin:
                 owed.add(agents.board_id(job))
             if now < self.recover_next.get(key, 0) or (job.get("project_id") and self._manager_blocked(now)):
                 continue
+            if self._pm_is_down(job, now):
+                if not self._only_pm(key, e):
+                    self.tries[key] = 1
+                continue
             if e.get("returned") or (kind not in NEVER_A_RETURN and self.pm_tries.get(e["problem"], 0) >= RETURNS):
                 e["returned"] = self.tries[key] = 1  # today's path goes on; the entry stays until the owner has the HELPMEE
                 if kind == "helpmee" or self._pm_helpmee(job, now, key, "came back after %d runs of the project manager: %s %s"
                                                          % (RETURNS, e["event"]["line"], " ".join(e["event"]["text"].split())[:500])):
                     del self.pm_q[key]
                 continue
-            if self._pm_capped(job, self._pm_waiting(job), now):
+            if self._pm_capped(job, now):
                 if not job.get("project_id") and kind != "message" and not key.startswith(ITEM):
                     del self.pm_q[key]
                 continue
@@ -152,8 +163,45 @@ class BoardPmMixin:
                 self._pm_count(self.aux[k], 1)
                 for o in also:
                     del self.pm_q[o]
-            elif (key.startswith(ITEM) or not e["flagged"] and kind != "qa-fail") and self.tries.pop(key, None):  # nobody else takes a board's own event
-                self.recover_next[key] = now + MERGE_REFUSED
+            else:
+                self._pm_broke(board, key, "it cannot start: %s" % self.launch_error, now)
+
+    @staticmethod
+    def _only_pm(key, e):
+        """Nobody else takes this event: it waits for the PM."""
+        return key.startswith(ITEM) or not e["flagged"] and e["event"]["kind"] != "qa-fail"
+
+    def _pm_ended(self, a, rc, killed, now):
+        """A PM run is over. rc None: its process ended out of sight (a listener restart), so its log has to say how."""
+        results = runs.results(a["log"]) if a.get("log") and os.path.exists(a["log"]) else None
+        cut = results is not None and (not results or results[-1].get("is_error"))
+        if not (killed or rc or rc is None and cut):
+            self.pm_down.pop(a["board"], None)
+            return
+        self._pm_count(a, -1, day=False)
+        self._pm_broke(a["board"], a["key"], "it ran for %d minutes without an end and was stopped" % (AUX_MAX // 60) if killed
+                       else "it crashed" + (" (exit %s)" % rc if rc else ""), now)
+
+    def _pm_broke(self, board, key, why, now):
+        n = (self.pm_down.get(board) or {}).get("n", 0) + 1
+        self.pm_down[board] = {**(self.pm_down.get(board) or {}), "n": n, "why": why[:200],
+                               "until": now + (SOON if n < BROKEN else DOWN_WAIT)}
+        self.log("board %s: its project manager failed %d times in a row: %s" % (board, n, why))
+        e = self.pm_q.get(key)
+        if e and self._only_pm(key, e):
+            self.tries.pop(key, None)
+            self.pm_q[key] = self.pm_q.pop(key)  # last in the queue: one event that breaks the run does not block the others
+
+    def _pm_is_down(self, job, now):
+        """True while the board's next attempt is not due; the owner hears of it once, until a run ends well."""
+        board = agents.board_id(job)
+        down, once = self.pm_down.get(board), "pm-down:" + board
+        if not down or now >= down["until"]:
+            return False
+        if down["n"] >= BROKEN and not down.get("told") and now >= self.recover_next.get(once, 0):
+            down["told"] = self._pm_helpmee(job, now, once, "cannot run: %s. It is tried again every hour. Board %s waits with: %s"
+                                            % (down["why"], board, self._pm_waiting(job)))
+        return True
 
     def _pm_chat(self, board):
         """The board's chat and memory, None when they cannot be read: the run starts without them."""
@@ -163,27 +211,34 @@ class BoardPmMixin:
             self.log("board %s: chat not read, its project manager starts without memory: %s" % (board, e))
             return None
 
-    def _pm_count(self, a, n):
-        """Count the PM run `a` (its aux record) on its board's day and its problem; n -1: it was stopped, not run."""
-        day, board = _day(a["started_at"]), a["board"]
-        ran = self.pm_runs.get(board)
-        self.pm_runs[board] = [day, max(0, (ran[1] if ran and ran[0] == day else 0) + n)]
+    def _pm_count(self, a, n, day=True):
+        """Count the PM run `a` (its aux record) on its board's day and its problem; n -1: it was stopped, not run.
+        day False: only on the problem."""
+        if day:
+            today, board = _day(a["started_at"]), a["board"]
+            ran = self.pm_runs.get(board)
+            self.pm_runs[board] = [today, max(0, (ran[1] if ran and ran[0] == today else 0) + n)]
         for p in [a["problem"]] + [problem(o[len(ITEM):]) for o in a.get("also") or []]:
             self.pm_tries[p] = self.pm_tries.get(p, 0) + n
 
-    def _pm_waiting(self, job):
+    def _pm_waiting(self, job, *more):
+        """What waits for the board's PM, in words, as much as one HELPMEE holds. more: event keys that are not queued."""
         board = agents.board_id(job)
-        return [e["event"]["key"] for k, e in self.pm_q.items() if agents.board_id(e["job"]) == board and not self.tries.get(k)]
+        found = {e["event"]["key"]: e["event"]["text"].partition("\n\n")[2] or e["event"]["text"] for k, e in self.pm_q.items()
+                 if agents.board_id(e["job"]) == board and not self.tries.get(k)}
+        said = ["%s%s" % (k, t and " (%s)" % " ".join(t.split())[:80]) for k, t in {**dict.fromkeys(more, ""), **found}.items()]
+        rest = len(said) - WAITING_MAX
+        return "; ".join(said[:WAITING_MAX]) + ("; and %d more" % rest if rest > 0 else "")
 
-    def _pm_capped(self, job, waiting, now):
-        """True once the board had its PM_RUNS today; the owner hears it once a day."""
+    def _pm_capped(self, job, now, *more):
+        """True once the board had its PM_RUNS today; the owner hears it once a day, unless he knows that the PM cannot run."""
         board, day = agents.board_id(job), _day(now)
         ran = self.pm_runs.get(board)
         if not ran or ran[0] != day or ran[1] < PM_RUNS:
             return False
         once = "pm-cap:%s:%s" % (board, day)
-        if not self.tries.get(once) and now >= self.recover_next.get(once, 0) and self._pm_helpmee(
-                job, now, once, "had its %d runs of today. Board %s waits with: %s" % (PM_RUNS, board, ", ".join(waiting)[:500])):
+        if not self.tries.get(once) and not (self.pm_down.get(board) or {}).get("told") and now >= self.recover_next.get(once, 0) and self._pm_helpmee(
+                job, now, once, "had its %d runs of today. Board %s waits with: %s" % (PM_RUNS, board, self._pm_waiting(job, *more))):
             self.tries[once] = 1
         return True
 

@@ -38,7 +38,7 @@ def _n(x):
     return x if isinstance(x, (int, float)) and not isinstance(x, bool) and x >= 0 else 0
 
 
-def _results(path):
+def results(path):
     """The parsed result lines of the whole log, in order."""
     out = []
     try:
@@ -105,10 +105,10 @@ def run_report(role, job_id, log_path, started_at, ended_at=None, outcome=None, 
     body = {"run_key": key, "role": HUB_ROLE.get(role, role), "job_id": None if job_id is None else str(job_id),
             "started_at": utc(started_at)}
     if ended_at is not None:
-        results = _results(log_path)
-        counts, model = _counts(results)
+        found = results(log_path)
+        counts, model = _counts(found)
         body.update(counts)
-        body.update(ended_at=utc(ended_at), outcome=outcome if outcome in OUTCOMES else _outcome(results, killed))
+        body.update(ended_at=utc(ended_at), outcome=outcome if outcome in OUTCOMES else _outcome(found, killed))
         if model:
             body["model"] = model
     if isinstance(agent, str) and _AGENT.fullmatch(agent):

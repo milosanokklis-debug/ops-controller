@@ -5,7 +5,8 @@ import re
 from opsctl import agents, managed, owner_path, qa, runs, usage, workspace
 from opsctl.hub import HubError
 from opsctl.listen.common import (AFTER_MERGE_NOTE, AUTO_NOTE, AUTO_RESUMES, AUX_MAX, CI_EVERY, CI_HOLD, CLEARED_FLAGS,
-                                  CLEARED_NOTE, ENDED, PARK_EVERY, PARKABLE, UNPARKED_NOTE, _add_dirs, _open_questions)
+                                  CLEARED_NOTE, ENDED, PARK_EVERY, PARKABLE, UNPARKED_NOTE, PidHandle, _add_dirs,
+                                  _open_questions)
 from opsctl.listen.qualifier_chat import owner_section
 from opsctl.updater import _read_json
 
@@ -84,7 +85,8 @@ class StagesMixin:
                 killed = True
                 if a.get("role") == "devops":
                     self.tries[a.get("flag_key", a["key"]) + ":killed"] = 1
-            if h.poll() is not None:
+            rc = h.poll()
+            if rc is not None:
                 del self.aux_handles[k]
                 a = self.aux.pop(k, {})
                 self._run_row(a.get("role"), a.get("job_id"), a.get("log"), a.get("started_at"), now, killed, a.get("agent"))
@@ -92,6 +94,8 @@ class StagesMixin:
                 if not killed and (self._limit_hit(a.get("log"), now)
                                    or self._login_hit(a.get("job_id"), a.get("role"), a.get("log"), now)):
                     self._try_back(a)
+                elif a.get("role") == "pm":
+                    self._pm_ended(a, None if isinstance(h, PidHandle) else rc, killed, now)
         for jid, h in list(self.handles.items()):
             rc = h.poll()
             if rc is None:

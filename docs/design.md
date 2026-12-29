@@ -137,9 +137,10 @@ Role `pm` in the role table, for an AI-managed project (`mode: managed`) and for
   board. While it waits or lasts, BigBossSteven and Devops do not start on that event; what it leaves goes to them.
 - Today's path stays for `NOT_ACHIEVED`, a plan job, a question or HELPMEE only the owner decides, a flag the PM itself
   gave to Devops, and every event while the project's usage cap or a login hold is on. Mode unreadable: nothing starts.
-- A Job-planner's `Does not fit:` and `More jobs:` questions are events like any other question. `opsctl pm move` puts a job
-  on another board, `opsctl pm cancel` ends one that the plan or a PM started; both are held to the limit `sections`. In a
-  run of an owner message `cancel` ends any job but the plan job, under the same limit.
+- A Job-planner's `Does not fit:` and `More jobs:` questions (`agents.pm_questions`) are events like any other question, and
+  the only owner questions of a PLAN job that reach the PM (hub v3.117). `opsctl pm move` puts a job on another board,
+  `opsctl pm cancel` ends one that the plan or a PM started; both are held to the limit `sections`. In a run of an owner
+  message `cancel` ends any job but the plan job, under the same limit.
 - `opsctl pm` checks `limits.above` before it acts and writes a `manager:` line with the reason. A standing board has no
   stored limits: the defaults hold and only the repos of the event's job are its own.
 - At most `PM_RUNS` (20) runs per board and UTC day, then one HELPMEE `PM limit: ...` that day. A project's events and
@@ -509,8 +510,10 @@ with an unsettled one is refused with `prs_open`. A job with one PR ends as desc
   instruction.
 - When every open question of the job is answered, the listener resumes a waiting Builder with the answers; a
   waiting Qualifier starts in a fresh session seeded from the job.
-- PLAN job (hub v3.25, `drive: plan`): no `qsteven` record and no Steven run; the hub also refuses a device's answer
-  to its owner questions (403). The owner answers in the job's chat (next section).
+- PLAN job (hub v3.25, `drive: plan`): no Steven run; the hub also refuses a device's answer to its owner questions
+  (403). The owner answers in the job's chat (next section). One exception (hub v3.117): `agents.pm_questions` of a section
+  or change job in an AI-managed project get a `qsteven` record and one PM run. What the PM leaves stays open for the
+  owner. A hub before v3.117 answers the PM with 403, so there too the question stays the owner's.
 
 ## Art direction
 A job that needs a new look (a new site or page, a redesign, a new palette) lets the owner pick it from images before

@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- In an AI-managed project in PLAN drive, how every project starts, a Job-planner's `Does not fit:` and `More jobs:` questions
+  now reach the project's PM first: it can answer, move or cancel the job, or start a new one, which then waits for the
+  owner's approval. What the PM leaves stays the owner's, and so does every other question of a PLAN job. Until now these
+  two reached the PM only in AUTO. Needs hub v3.117; with an older hub they stay the owner's (job 6f312a72).
 - CI runs once a PR is ready, and again only after a new push. `opsctl job pr-ready` marks a finished PR ready in a repo
   whose `greenlight.yml` waits for that; a critical or QA Kevin PR may then be ready before its gate, never with
   auto-merge armed. A PR is green only when every required check succeeded on its last commit: a missing, skipped or

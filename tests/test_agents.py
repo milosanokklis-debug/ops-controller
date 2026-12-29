@@ -1187,8 +1187,27 @@ class ProjectDefinitionsTest(unittest.TestCase):
         self.assertEqual(fm.get("model"), "opus")
         self.assertFalse({"Edit", "Write", "NotebookEdit", "Agent"} & set(fm.get("tools") or []))
         for want in ("opsctl project escalate", "opsctl project new-job", "opsctl project retry", "manager_limit",
-                     "PLAN", "AUTO", "manager: ", "--base-version", "Never push"):
+                     "in planning", "manager: ", "--base-version", "Never push"):
             self.assertIn(want, manager)
+
+    def test_a_started_project_runs_by_itself_in_every_text(self):
+        """Hub v3.120: PLAN only while a project is planned, AUTO from Start project, no switch."""
+        def flat(*path):
+            with open(os.path.join(ROOT, *path)) as f:
+                return " ".join(f.read().split())
+        guide = flat("docs", "hub", "guide.md")
+        self.assertIn("Start project makes it `auto`", guide)
+        self.assertIn("Nobody switches a drive", guide)
+        for path in (("agents", "project-planner.md"), ("docs", "hub", "planner.md")):
+            with self.subTest(path=path):
+                self.assertIn("runs, approves and merges by itself within its limits", flat(*path))
+        manager = flat("agents", "project-manager.md")
+        for gone in ("AUTO only", "PLAN, escalate", "every PLAN decision"):
+            self.assertNotIn(gone, manager)
+        for path in (("agents", "lane-console.md"), ("docs", "hub", "guide.md"), ("docs", "hub", "pm.md"),
+                     ("docs", "hub", "opsctl.md"), ("docs", "design.md")):
+            with self.subTest(path=path):
+                self.assertNotRegex(flat(*path), r"console drive|--drive|(AUTO|PLAN) project")
 
 
 class ProjectRoutingTest(Need):

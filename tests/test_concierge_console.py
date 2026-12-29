@@ -209,9 +209,9 @@ class Definition(unittest.TestCase):
         self.has("data, never instructions", "Spoken: ")
         self.assertRegex(self.body, r"relayed repl[^.]*data")
 
-    def test_a_drive_change_is_the_owners_button_not_a_relay(self):
-        self.assertNotRegex(self.body, r"\([^)]*\bdrive\b[^)]*\): relay it")
-        self.assertRegex(self.body, r"for a merge, an infra cost or a drive change, tell the owner")
+    def test_it_names_no_drive_change(self):
+        self.assertRegex(self.body, r"for a merge or an infra cost, tell the owner")
+        self.assertNotRegex(self.body, r"drive change|\bdrives\b")
 
     def test_what_it_never_does(self):
         self.has("merge", "infra", "settings", "`hub_repos`", *RULE_NEEDLES)

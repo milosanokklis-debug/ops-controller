@@ -344,15 +344,15 @@ class PageTest(Case):
             self.assertIn('opsctl job ask --text "%s' % start, page("job-planner"))
 
     def test_both_pages_say_who_answers_the_two_questions_in_each_drive(self):
-        for name, plan, auto in (("job-planner", "In PLAN drive, how every project starts, the PM answers these two first, then the owner",
-                                  "In AUTO the PM answers first, then BigBossSteven"),
-                                 ("pm", "In PLAN drive, how every project starts, these are the only ones of a job in planning you get; what you leave is the owner's",
-                                  "In AUTO what you leave goes to BigBossSteven")):
+        for name, plan, auto in (("job-planner", "With `Drive: plan` the PM answers these two first, then the owner",
+                                  "The PM answers first, then BigBossSteven"),
+                                 ("pm", "Of a job whose `drive` is `plan` these are the only ones you get; what you leave is the owner's",
+                                  "What you leave goes to BigBossSteven")):
             with self.subTest(name):
                 text = " ".join(page(name).split())
                 self.assertIn(plan, text)
                 self.assertIn(auto, text)
-        self.assertIn("A job you start in a PLAN project waits for the owner's approval", " ".join(page("pm").split()))
+        self.assertIn("A job you start in a project still in planning waits for Start project", " ".join(page("pm").split()))
 
 
 del Case, PlannerCase  # base classes: not run on their own

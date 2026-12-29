@@ -57,7 +57,7 @@ class TestDefinition(unittest.TestCase):
                 self.assertIn(needle, self.body)
 
     def test_lists_the_project_commands(self):
-        for needle in ("opsctl console project create", "opsctl console projects", "PLAN drive", "Project-Planner", "--brief"):
+        for needle in ("opsctl console project create", "opsctl console projects", "AUTO from Start project", "Project-Planner", "--brief"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, self.body)
 
@@ -106,6 +106,11 @@ def agent_text(name):
 
 
 class TestMergeFollowsQualifiedMode(unittest.TestCase):
+    def test_the_console_offers_no_drive(self):
+        text = agent_text("lane-console.md")
+        self.assertNotIn("--drive", text)
+        self.assertNotIn("`drive <id>", text)
+
     def test_console_states_the_drive_rule(self):
         text = agent_text("lane-console.md")
         low = text.lower()

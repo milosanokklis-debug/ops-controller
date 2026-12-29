@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- The owner's rights of a project manager run (reply, cancel a person's job, a priority or new job without asking, the
+  owner's memory items) come from the listener's own record of the run it started, matched to the live process, and no
+  longer from the environment. The PM's Bash is denied that record and direct hub calls. What is left: `docs/design.md`
+  (job cb0e3f73).
 - CI runs once a PR is ready, and again only after a new push. `opsctl job pr-ready` marks a finished PR ready in a repo
   whose `greenlight.yml` waits for that; a critical or QA Kevin PR may then be ready before its gate, never with
   auto-merge armed. A PR is green only when every required check succeeded on its last commit: a missing, skipped or

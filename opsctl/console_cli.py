@@ -10,6 +10,7 @@ the project in a data block and `project note` logs a note in it. There (OPS_CON
 `answer` is refused in an event turn (OPS_CONSOLE_TURN=event), for every question and drive: the hub stores it as
 `console:<lane>`, which readers take for the owner's words.
 `opsctl console connections attach|remove` changes this PC's lane profile, not the hub, and only in an owner turn.
+`opsctl console report` prints the status report the hub wrote, as plain text.
 `opsctl console connections` prints one line per connection instead: lane/device name: state, error and fix.
 Exit 0 done, 1 hub refusal or hub unreachable, 2 refused here (bad usage or no token; nothing was sent).
 """
@@ -26,7 +27,7 @@ from opsctl.jobcli import Refused, _Parser
 from opsctl.settings import LANES
 
 TOKEN_ENV = "OPS_CONSOLE_TOKEN"
-HUB_SINCE = {"after-merge": "v3.101", "close-unmet": "v3.106"}
+HUB_SINCE = {"after-merge": "v3.101", "close-unmet": "v3.106", "report": "v3.120"}
 
 
 def parser():
@@ -114,10 +115,20 @@ def parser():
     at = sub.add_parser("attach", help="show the owner images (PNG, JPEG, WebP) in this console")
     at.add_argument("images", nargs="+")
     at.add_argument("--caption", help="one line shown with the images")
+    add_report(sub.add_parser("report", help="the lane's status report, written by the hub (hub v3.120)"))
     h = sub.add_parser("history", help="archived console sessions; with an id, that session's messages")
     h.add_argument("id", nargs="?")
     h.add_argument("--limit", type=int)
     return p
+
+
+def add_report(p):
+    p.add_argument("--at", metavar="HH:MM|off", help="instead: move this console's daily report, or stop it (owner "
+                   "turns only)")
+
+
+def report_time(at):
+    return {"at": None if at == "off" else at}
 
 
 def _q(s):
@@ -136,6 +147,8 @@ def route(a, stdin, lane, project=None):
     if a.cmd == "jobs":
         q = [(k, getattr(a, k)) for k in ("flag", "state", "fields", "limit", "cursor") if getattr(a, k)]
         return "GET", "/console/jobs" + ("?" + urlencode(q) if q else ""), None
+    if a.cmd == "report":
+        return ("POST", "/console/report-time", report_time(a.at)) if a.at else ("GET", "/console/report", None)
     if a.cmd == "job":
         return "GET", "/console/jobs/%s" % _q(a.id), None
     if a.cmd == "history":
@@ -298,8 +311,8 @@ def main(argv, env=None, out=None, hub=None, stdin=None):
         d = data if isinstance(data, dict) else {"detail": data}
         out.write("opsctl console: %s %s: %d %s: %s\n" % (method, path, status, d.get("error"), d.get("detail")))
         if a.cmd in HUB_SINCE and status == 404:
-            out.write("opsctl console: no such job in this lane, or the hub is older than %s: update the hub\n"
-                      % HUB_SINCE[a.cmd])
+            out.write("opsctl console: %sthe hub is older than %s: update the hub\n"
+                      % ("" if a.cmd == "report" else "no such job in this lane, or ", HUB_SINCE[a.cmd]))
         return 1
     if a.cmd == "create" and project:
         d = data if isinstance(data, dict) else {}
@@ -307,6 +320,9 @@ def main(argv, env=None, out=None, hub=None, stdin=None):
             out.write("opsctl console: project link missing: job %s was created in the lane, not in project %s; "
                       "tell the owner, do not retry another way\n" % (d.get("id"), project))
             return 1
+    if a.cmd == "report" and not a.at:
+        out.write(data["text"] + "\n")
+        return 0
     if a.cmd == "history" and not a.id and isinstance(data, list):
         for x in data:
             if isinstance(x, dict):

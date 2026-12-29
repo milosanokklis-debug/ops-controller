@@ -4,7 +4,7 @@ They work only inside a live concierge turn: the listener puts the turn token in
 OPS_CONSOLE_TOKEN. Every command names its lane with --lane; the hub refuses a job of another lane (403 wrong_lane) and
 logs each write as concierge.action. Prints the hub's JSON reply.
 `relay --wait` waits for the lane console's reply and prints it in a data block. `route` splits a request into parts,
-each with its lane, or null when the Concierge must ask.
+each with its lane, or null when the Concierge must ask. `report` prints the status report the hub wrote for each lane.
 Exit 0 done, 1 hub refusal or hub unreachable, 2 refused here (bad usage or no token; nothing was sent).
 """
 import json
@@ -69,6 +69,9 @@ def parser():
     c = command("relay", "a message to the lane's console")
     c.add_argument("--text", required=True)
     c.add_argument("--wait", action="store_true", help="wait for the reply, up to 10 minutes")
+    c = sub.add_parser("report", help="the status report of every lane, written by the hub (hub v3.120)")
+    c.add_argument("--lane", choices=LANES, help="this lane only")
+    console_cli.add_report(c)
     sub.add_parser("route", help="split a request into parts with their lane").add_argument("--text", required=True)
     return p
 
@@ -100,6 +103,18 @@ def relay(turn, lane, text, wait, sleep, clock):
         sleep(POLL_S)
     v = _ok(turn, "GET", "%s?after=%d" % (at, sent["seq"]))
     return {"lane": lane, "replied": replied, "state": state, "messages": [m["body"].get("text") for m in v["messages"]]}
+
+
+def report(turn, lanes):
+    """(text, every lane was read): one lane that cannot be read is named and does not hide the others."""
+    parts, ok = [], True
+    for lane in lanes:
+        try:
+            parts.append(_ok(turn, "GET", "/concierge/lanes/%s/report" % lane)["text"])
+        except HubError as e:
+            ok = False
+            parts.append("The %s lane could not be read: %s" % (lane, e))
+    return "\n\n".join(parts), ok
 
 
 def _names(repo):
@@ -194,7 +209,10 @@ def main(argv, env=None, out=None, hub=None, stdin=None, sleep=time.sleep, clock
         a = parser().parse_args(argv)
         if not a.cmd:
             raise Refused("a command is needed (opsctl concierge --help)")
-        if a.cmd not in ("relay", "route"):
+        if a.cmd == "report":
+            if a.at and a.lane:
+                raise Refused("--at is for the Concierge's own daily report of all lanes; leave --lane out")
+        elif a.cmd not in ("relay", "route"):
             method, path, body = console_cli.route(a, stdin, a.lane)
             path = path.replace("/console/", "/concierge/lanes/%s/" % a.lane, 1)
         elif not a.text.strip():
@@ -211,6 +229,12 @@ def main(argv, env=None, out=None, hub=None, stdin=None, sleep=time.sleep, clock
             data = route_request(a.text, turn)
         elif a.cmd == "relay":
             data = relay(turn, a.lane, a.text, a.wait, sleep, clock)
+        elif a.cmd == "report" and a.at:
+            data = _ok(turn, "POST", "/concierge/report-time", console_cli.report_time(a.at))
+        elif a.cmd == "report":
+            text, ok = report(turn, [a.lane] if a.lane else LANES)
+            out.write(text + "\n")
+            return 0 if ok else 1
         else:
             data = _ok(turn, method, path, body)
     except HubError as e:

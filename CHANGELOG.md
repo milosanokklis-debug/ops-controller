@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Status reports. Ask a lane console for the status and it runs `opsctl console report`; ask the Concierge and
+  `opsctl concierge report` covers every lane (`--lane work` for one). Each says what needs you, what finished, what is
+  running and what is stuck. The hub writes the text, so no model reads the jobs. Once a day at 08:00 it also puts the
+  report in the console's chat when something changed; `--at 09:00` moves it, `--at off` stops it. Needs hub v3.120
+  (job 8cbd278a).
 - Every AI-managed project starts in PLAN drive. There a Job-planner's `Does not fit:` and `More jobs:` questions now reach
   the project's PM first. It can answer, move or cancel the job, or start a new one, which then waits for the owner's
   approval. What the PM leaves stays the owner's, and so does every other question of a PLAN job. Until now these

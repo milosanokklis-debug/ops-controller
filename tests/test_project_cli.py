@@ -185,12 +185,19 @@ class ProjectCli(unittest.TestCase):
     def test_manager_retry_leaves_a_dead_auto_job_to_the_hubs_auto_retry(self):
         jid = self.failed_section("a", 1)
         self.w.jobs[jid]["state"] = "dead"
-        self.w.projects[self.pid]["drive"] = "auto"
+        self.w.projects[self.pid]["state"] = "active"
         rc, out = self.run_("manager", self.plan, "retry", "--key", "a", "--text", "x")
         self.assertEqual(rc, 2, out)
         self.assertNotIn("retry_project_section", [c[0] for c in self.hub.calls])
         self.w._set_flag(jid, "helpmee", "auto-retry gave up", "service:hub")
         rc, out = self.run_("manager", self.plan, "retry", "--key", "a", "--text", "x")
+        self.assertEqual(rc, 0, out)
+
+    def test_manager_retries_a_dead_plan_job_which_the_hub_never_retries(self):
+        jid = self.failed_section("a", 1)
+        self.w.jobs[jid].update(state="dead", drive="plan")
+        self.w.projects[self.pid]["state"] = "active"
+        rc, out = self.run_("manager", self.plan, "retry", "--key", "a", "--text", "left in PLAN")
         self.assertEqual(rc, 0, out)
 
     def test_manager_retry_of_a_failed_section_posts_a_manager_change(self):
@@ -203,15 +210,15 @@ class ProjectCli(unittest.TestCase):
         self.assertIn(jid, ch["text"])
         self.assertIn("flaky test", ch["text"])
 
-    def test_manager_put_sections_follows_the_drive_and_locks_active_sections(self):
+    def test_manager_put_sections_waits_for_start_and_locks_active_sections(self):
         self.sections(("a", []), ("b", []))
         self.w.projects[self.pid]["sections"][0]["job_id"] = self.w.create_job("work", "o/main", "a", "p", state="building")
         cur = [{"key": "a", "title": "a", "summary": "a", "repo": "o/main", "depends_on": []},
                {"key": "b", "title": "b", "summary": "b", "repo": "o/main", "depends_on": []}]
         rc, out = self.run_("manager", self.plan, "put-sections", "--file", self.file(json.dumps(cur)), *EST)
         self.assertEqual(rc, 2, out)
-        self.assertIn("PLAN", out)
-        self.w.projects[self.pid]["drive"] = "auto"
+        self.assertIn("planning", out)
+        self.w.projects[self.pid]["state"] = "active"
         changed = [dict(cur[0], summary="other"), cur[1]]
         rc, out = self.run_("manager", self.plan, "put-sections", "--file", self.file(json.dumps(changed)), *EST)
         self.assertEqual(rc, 2, out)
@@ -302,7 +309,7 @@ class ProjectCli(unittest.TestCase):
         return projectcli.main(list(argv), env=env, hub=self.hub, out=out, gh=gh), out.getvalue()
 
     def test_manager_answers_a_question_of_its_projects_job_and_refuses_another_projects(self):
-        self.w.projects[self.pid]["drive"] = "auto"
+        self.w.projects[self.pid]["state"] = "active"
 
         def ask(jid, text):
             self.w.questions.append({"id": "q-%s" % jid, "job_id": jid, "text": text, "answer": None, "answered_at": None,
@@ -324,7 +331,7 @@ class ProjectCli(unittest.TestCase):
         self.assertEqual(self.run_("manager", self.plan, "answer", "--question", qid, "--text", "again")[0], 2)
 
     def test_manager_may_not_answer_an_art_direction_question(self):
-        self.w.projects[self.pid]["drive"] = "auto"
+        self.w.projects[self.pid]["state"] = "active"
         for text in ("ART DIRECTION (round 1): Which look?", "HELPMEE (art direction images): no website address"):
             self.w.questions.append({"id": "art", "job_id": self.section, "text": text, "answer": None,
                                      "answered_at": None, "audience": "owner", "answered_by": None})
@@ -333,7 +340,7 @@ class ProjectCli(unittest.TestCase):
             self.assertIsNone(self.w.questions.pop()["answer"])
 
     def test_manager_clears_a_devops_flag_only_on_its_projects_jobs(self):
-        self.w.projects[self.pid]["drive"] = "auto"
+        self.w.projects[self.pid]["state"] = "active"
         theirs = self.w.create_job("work", "o/main", "t", "p", project_id=self.other, project_role="section")
         for j in (self.section, theirs):
             self.w._set_flag(j, "devops", "gh auth", "device:d1")
@@ -345,7 +352,7 @@ class ProjectCli(unittest.TestCase):
         self.assertIsNone(self.w.active_flag(self.section, "devops"))
         self.assertTrue(self.w.projects[self.pid]["changes"][-1]["text"].startswith("manager: cleared devops on job %s" % self.section))
 
-    def test_plan_project_refuses_the_auto_commands_and_posts_nothing(self):
+    def test_a_project_in_planning_refuses_the_managers_decisions_and_posts_nothing(self):
         self.w.questions.append({"id": "q1", "job_id": self.section, "text": "which port?", "answer": None,
                                  "answered_at": None, "audience": "owner", "answered_by": None})
         self.w._set_flag(self.section, "devops", "gh auth", "device:d1")
@@ -355,13 +362,13 @@ class ProjectCli(unittest.TestCase):
                      ["verify"], ["finish", "--proof-file", self.file("p")]):
             rc, out = self.run_gh(lambda a: (1, "unexpected"), *argv)
             self.assertEqual(rc, 2, (argv, out))
-            self.assertIn("AUTO", out)
+            self.assertIn("planning", out)
         self.assertIsNone(self.w.questions[-1]["answer"])
         self.assertTrue(self.w.active_flag(self.section, "devops"))
         self.assertEqual(len(self.w.projects[self.pid]["changes"]), before)
 
     def test_manager_leaves_an_owner_only_question_open(self):
-        self.w.projects[self.pid]["drive"] = "auto"
+        self.w.projects[self.pid]["state"] = "active"
         self.w.questions.append({"id": "q2", "job_id": self.section, "text": "please pay for the API plan with the credit card",
                                  "answer": None, "answered_at": None, "audience": "steven", "answered_by": None})
         rc, out = self.run_("manager", self.plan, "answer", "--question", "q2", "--text", "yes")
@@ -369,7 +376,7 @@ class ProjectCli(unittest.TestCase):
         self.assertIsNone(self.w.questions[-1]["answer"])
 
     def test_manager_cannot_approve_a_not_achieved_question(self):
-        self.w.projects[self.pid]["drive"] = "auto"
+        self.w.projects[self.pid]["state"] = "active"
         self.w.questions.append({"id": "q3", "job_id": self.section, "text": "NOT ACHIEVED: no result yet\nstep 1: not run (One)",
                                  "answer": None, "answered_at": None, "audience": "steven", "answered_by": None})
         rc, out = self.run_("manager", self.plan, "answer", "--question", "q3", "--text", "APPROVED: it waits")
@@ -409,7 +416,7 @@ class ProjectCli(unittest.TestCase):
         return gh
 
     def test_verify_and_finish_refuse_an_unmerged_pr_without_calling_the_hub(self):
-        self.w.projects[self.pid]["drive"] = "auto"
+        self.w.projects[self.pid]["state"] = "active"
         self.done_section("https://github.com/o/main/pull/1")
         gh = self.fake_gh(merged=False)
         rc, out = self.run_gh(gh, "verify")
@@ -420,7 +427,7 @@ class ProjectCli(unittest.TestCase):
         self.assertNotIn("finish_project", [c[0] for c in self.hub.calls])
 
     def test_verify_is_red_without_a_qa_pass_or_with_red_main(self):
-        self.w.projects[self.pid]["drive"] = "auto"
+        self.w.projects[self.pid]["state"] = "active"
         jid = self.done_section("https://github.com/o/main/pull/1")
         self.assertEqual(self.run_gh(self.fake_gh(main="failure"), "verify")[0], 3)
         self.w.progress = [p for p in self.w.progress if p["job_id"] != jid]
@@ -429,7 +436,7 @@ class ProjectCli(unittest.TestCase):
         self.assertIn("QA Kevin", out)
 
     def test_verify_of_a_managed_project_needs_his_pass_only_for_a_risky_pr(self):
-        self.w.projects[self.pid].update(drive="auto", mode="managed")
+        self.w.projects[self.pid].update(state="active", mode="managed")
         jid = self.done_section("https://github.com/o/main/pull/1")
         self.w.progress = [p for p in self.w.progress if p["job_id"] != jid]
         for path, rc in (("docs/a.md", 0), ("migrations/0044_x.sql", 3)):
@@ -440,7 +447,7 @@ class ProjectCli(unittest.TestCase):
                 self.assertEqual(got, rc, out)
 
     def test_verify_is_red_while_a_fast_fix_is_open(self):
-        self.w.projects[self.pid].update(drive="auto", state="active")
+        self.w.projects[self.pid].update(state="active")
         self.done_section("https://github.com/o/main/pull/1")
         f = {"id": "f1", "project_id": self.pid, "state": "merged", "fast_pr": "https://github.com/o/main/pull/3"}
         self.w.fast_fixes["f1"] = f
@@ -451,7 +458,7 @@ class ProjectCli(unittest.TestCase):
         self.assertEqual(self.run_gh(self.fake_gh(), "verify")[0], 0)
 
     def test_finish_with_everything_green_posts_the_proof(self):
-        self.w.projects[self.pid].update(drive="auto", state="active")
+        self.w.projects[self.pid].update(state="active")
         for j in (self.section, self.change):
             self.w.jobs[j]["state"] = "done"
         self.done_section("https://github.com/o/main/pull/1")
@@ -468,7 +475,7 @@ class ProjectCli(unittest.TestCase):
         self.assertEqual(self.w.projects[self.pid]["changes"][-1]["text"], "manager: verified: PR 1 merged, CI green; criteria met")
 
     def test_verify_records_no_ci_for_a_repo_without_runs(self):
-        self.w.projects[self.pid]["drive"] = "auto"
+        self.w.projects[self.pid]["state"] = "active"
         self.done_section("https://github.com/o/main/pull/1")
         base = self.fake_gh()
 
@@ -479,7 +486,7 @@ class ProjectCli(unittest.TestCase):
         self.assertEqual(json.loads(out)["repos"][0]["ci"], "no CI")
 
     def test_verify_checks_a_sections_related_repos(self):
-        self.w.projects[self.pid]["drive"] = "auto"
+        self.w.projects[self.pid]["state"] = "active"
         self.done_section("https://github.com/o/main/pull/1")
         self.w.projects[self.pid]["sections"][-1]["related_repos"] = ["o/side"]
         base = self.fake_gh()
@@ -493,7 +500,7 @@ class ProjectCli(unittest.TestCase):
         self.assertIn("o/side", [r["repo"] for r in json.loads(out)["repos"]])
 
     def test_finish_on_an_old_hub_exits_1(self):
-        self.w.projects[self.pid].update(drive="auto", state="active")
+        self.w.projects[self.pid].update(state="active")
         self.done_section("https://github.com/o/main/pull/1")
         self.w.finish_route = False
         rc, out = self.run_gh(self.fake_gh(), "finish", "--proof-file", self.file("p"))

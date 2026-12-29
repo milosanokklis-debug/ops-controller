@@ -200,7 +200,7 @@ class World:
     def create_project(self, lane, title, repos, doc="", doc_version=0, state="planning", sections=()):
         pid = self._id("p")
         self.projects[pid] = {"id": pid, "lane": lane, "title": title, "repos": list(repos), "doc": doc,
-                              "doc_version": doc_version, "state": state, "drive": "plan",
+                              "doc_version": doc_version, "state": state, "drive": "plan" if state == "planning" else "auto",
                               "sections": [dict(s, job_id=s.get("job_id")) for s in sections], "changes": []}
         return pid
 
@@ -220,7 +220,7 @@ class World:
             if s["state"] == "done":
                 done.add(s["key"])
             s.pop("job_id", None)
-        out["jobs"] = [{"id": j["id"], "state": j["state"], "project_role": j.get("project_role"),
+        out["jobs"] = [{"id": j["id"], "state": j["state"], "project_role": j.get("project_role"), "drive": j.get("drive") or "auto",
                         "last_activity_at": j.get("last_activity_at"), "open_questions": len(self.open_questions(j["id"])),
                         "flags": [f["kind"] for f in self.flags if f["job_id"] == j["id"] and f["cleared_at"] is None]}
                        for j in self.jobs.values() if j.get("project_id") == p["id"]]
@@ -1167,7 +1167,7 @@ class DeviceHub:
             return self.w.view(old)
         if key.startswith("pm:") and sum(1 for j in mine if (j.get("idempotency_key") or "").startswith("pm:")) >= 3:
             _err(429, "manager_limit")
-        jid = self.w.create_job(self.lane, repo or (p["repos"] or [""])[0], title, prompt, state="qualifying", drive=p["drive"],
+        jid = self.w.create_job(self.lane, repo or (p["repos"] or [""])[0], title, prompt, state="qualifying", drive="auto",
                                 idempotency_key=key, project_id=pid, project_role="change", related_repos=list(related_repos or []))
         p["changes"].append({"kind": "job", "text": "job %s started: %s" % (jid, title), "job_id": jid, "section_key": None})
         return self.w.view(self.w.jobs[jid])
@@ -1232,14 +1232,14 @@ class DeviceHub:
         return self.w.project_view(p)
 
     def finish_project(self, pid, proof):
-        """v3.77: an active AUTO project with every section done or skipped and no open non-plan job goes done."""
+        """v3.77: an active project with every section done or skipped and no open non-plan job goes done."""
         self._log("finish_project", pid)
         if not self.w.finish_route:
             _err(404, "not_found", "no such route")
         p = self._project(pid)
         view = self.w.project_view(p)
         open_jobs = [j for j in view["jobs"] if j["project_role"] != "plan" and j["state"] not in ("done", "failed", "dead")]
-        if p["state"] != "active" or p["drive"] != "auto" or not view["sections"] or open_jobs \
+        if p["state"] != "active" or not view["sections"] or open_jobs \
                 or any(s["state"] != "done" and not s.get("skipped_at") for s in view["sections"]):
             _err(409, "not_ready")
         p.update(state="done", verified_at=self.w.now)

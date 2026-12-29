@@ -1,22 +1,21 @@
-"""Job a382ce2f: in an AUTO project the project-manager answers first (questions, HELPMEE, devops flags), once per
-item (`manager:<kind>:<ref>` in tries), before BigBossSteven or Devops; PLAN projects take today's paths."""
+"""Job a382ce2f: in a started project the project-manager answers first (questions, HELPMEE, devops flags), once per
+item (`manager:<kind>:<ref>` in tries), before BigBossSteven or Devops; a project in planning takes the usual paths."""
 from opsctl.listen.project_scribe import PROJECT_EVERY
 from tests.fakes import FakeHandle
 from tests.test_listener import Case
 
 
 class ManagerFirst(Case):
-    drive = "auto"
+    state = "active"
 
     def setUp(self):
         super().setUp()
         sec = {"key": "a", "title": "A", "summary": "do a", "repo": "me/app"}
-        self.pid = self.w.create_project("personal", "Big", ["me/app"], state="active", sections=[sec])
-        self.w.projects[self.pid]["drive"] = self.drive
+        self.pid = self.w.create_project("personal", "Big", ["me/app"], state=self.state, sections=[sec])
         self.plan = self.w.create_job("personal", "me/app", "Plan", "p", project_id=self.pid, project_role="plan",
                                       state="done", drive="plan")
         self.launcher.add(*[FakeHandle(ticks=10 ** 6, rc=0, pid=100 + i) for i in range(10)])
-        self.jid = self.approved(project_id=self.pid, project_role="section", section_key="a", drive=self.drive)
+        self.jid = self.approved(project_id=self.pid, project_role="section", section_key="a", drive="auto")
         self.w.projects[self.pid]["sections"][0]["job_id"] = self.jid
         self.run_for(5)
         self.assertEqual(self.roles(), ["builder"])
@@ -126,10 +125,10 @@ class ManagerFirst(Case):
         self.assertEqual(self.roles(), ["builder", "builder"])
 
 
-class PlanProjectUnchanged(ManagerFirst):
-    drive = "plan"
+class ProjectInPlanning(ManagerFirst):
+    state = "planning"
 
-    def test_plan_project_unchanged(self):
+    def test_a_project_in_planning_asks_no_manager_first(self):
         self.hub.ask(self.jid, "which port does the API use?")
         self.run_for(PROJECT_EVERY + 5)
         self.assertEqual(self.roles(), ["builder", "steven"])

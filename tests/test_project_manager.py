@@ -1,5 +1,5 @@
 """The project-manager trigger: faults() on a fetched project, and the listener's limits (one run per fault, one per
-project at a time, 6 per project per UTC day, none for a capped project). Memhub3 and a fake launcher."""
+project at a time, 12 per project per UTC day, none for a capped project). Memhub3 and a fake launcher."""
 import unittest
 
 from opsctl.listen.project_scribe import JOB_KEYS, PROJECT_EVERY
@@ -17,8 +17,8 @@ NOW = 1797400000  # 2026-12-15T...Z
 H = 3600
 
 
-def project(drive="plan", state="active", sections=(), jobs=()):
-    return {"id": "p1", "drive": drive, "state": state, "sections": list(sections), "jobs": list(jobs)}
+def project(state="active", sections=(), jobs=()):
+    return {"id": "p1", "state": state, "sections": list(sections), "jobs": list(jobs)}
 
 
 def section(key, state, job=None):
@@ -38,17 +38,19 @@ class Faults(unittest.TestCase):
     def setUp(self):
         self.assertIsNotNone(pm, "opsctl.listen.project_manager is missing")
 
-    def test_a_failed_section_under_plan_is_a_fault_but_a_dead_auto_job_the_hub_retries_is_not(self):
+    def test_a_failed_section_is_a_fault_but_a_dead_job_the_hub_retries_is_not(self):
         j = job("j1", "failed")
         self.assertIn("failed:j1", keys(project(sections=[section("a", "failed", j)], jobs=[j])))
         dead = job("j2", "dead")
-        auto = project(drive="auto", sections=[section("a", "failed", dead)], jobs=[dead])
+        auto = project(sections=[section("a", "failed", dead)], jobs=[dead])
         self.assertEqual([k for k in keys(auto) if k.startswith("failed:")], [])
+        left = dict(dead, drive="plan")  # the hub retries only an AUTO job
+        self.assertIn("failed:j2", keys(project(sections=[section("a", "failed", left)], jobs=[left])))
         gave_up = job("j2", "dead", flags=["helpmee"])
-        auto = project(drive="auto", sections=[section("a", "failed", gave_up)], jobs=[gave_up])
+        auto = project(sections=[section("a", "failed", gave_up)], jobs=[gave_up])
         self.assertIn("failed:j2", keys(auto))
         cancelled = job("j3", "cancelled")
-        auto = project(drive="auto", sections=[section("a", "failed", cancelled)], jobs=[cancelled])
+        auto = project(sections=[section("a", "failed", cancelled)], jobs=[cancelled])
         self.assertIn("failed:j3", keys(auto))
 
     def test_an_active_job_idle_7_hours_is_stalled_unless_it_waits_on_the_owner(self):
@@ -56,17 +58,16 @@ class Faults(unittest.TestCase):
         got = keys(project(sections=[section("a", "active", j)], jobs=[j]))
         self.assertIn("stalled:j1:%s" % j["last_activity_at"], got)
         for waiting in (job("j1", "building", idle_h=7, open_questions=1), job("j1", "building", idle_h=7, flags=["question"]),
-                        job("j1", "building", idle_h=7, flags=["helpmee"]), job("j1", "awaiting_approval", idle_h=7),
-                        job("j1", "building", idle_h=5)):
+                        job("j1", "building", idle_h=7, flags=["helpmee"]), job("j1", "building", idle_h=1.9)):
             got = keys(project(sections=[section("a", "active", waiting)], jobs=[waiting]))
             self.assertFalse([k for k in got if k.startswith("stalled:")], waiting)
 
-    def test_stuck_only_on_the_second_poll_30_minutes_apart(self):
+    def test_stuck_only_after_one_project_poll(self):
         p = project(sections=[section("a", "ready"), section("b", "blocked")])
         since = {}
         self.assertFalse([k for k in keys(p, NOW, since) if k.startswith("stuck:")])
-        self.assertFalse([k for k in keys(p, NOW + 1700, since) if k.startswith("stuck:")])
-        self.assertIn("stuck:p1:%s" % utc(NOW)[:10], keys(p, NOW + 1800, since))
+        self.assertFalse([k for k in keys(p, NOW + PROJECT_EVERY - 1, since) if k.startswith("stuck:")])
+        self.assertIn("stuck:p1:%s" % utc(NOW)[:10], keys(p, NOW + PROJECT_EVERY, since))
         running = project(sections=[section("a", "active", job("j1", "building")), section("b", "blocked")])
         keys(running, NOW + 1900, since)
         self.assertFalse([k for k in keys(p, NOW + 2000, since) if k.startswith("stuck:")])
@@ -75,7 +76,7 @@ class Faults(unittest.TestCase):
 
     def test_a_failed_section_is_never_stuck_the_failed_fault_or_the_hubs_retry_owns_it(self):
         dead = job("j2", "dead")
-        auto = project(drive="auto", sections=[section("a", "failed", dead), section("b", "blocked")], jobs=[dead])
+        auto = project(sections=[section("a", "failed", dead), section("b", "blocked")], jobs=[dead])
         self.assertEqual([k for k in keys(auto, NOW + 3600, {"p1": NOW}) if k.startswith("stuck:")], [])
         failed = job("j1", "failed")
         plan = project(sections=[section("a", "failed", failed), section("b", "blocked")], jobs=[failed])
@@ -92,27 +93,20 @@ class Faults(unittest.TestCase):
 
     def test_auto_failed_section_same_poll(self):
         dead = dict(job("j2", "dead", idle_h=0.1), auto_retries=1)
-        auto = project(drive="auto", sections=[section("a", "failed", dead)], jobs=[dead])
+        auto = project(sections=[section("a", "failed", dead)], jobs=[dead])
         self.assertIn("dead:j2:1", keys(auto))
         failed = job("j3", "failed")
-        self.assertIn("failed:j3", keys(project(drive="auto", sections=[section("a", "failed", failed)], jobs=[failed])))
+        self.assertIn("failed:j3", keys(project(sections=[section("a", "failed", failed)], jobs=[failed])))
         idle = job("j1", "building", idle_h=1)
         self.assertEqual(keys(project(sections=[section("a", "active", idle)], jobs=[idle])), [])
 
-    def test_auto_stalls_after_2_hours_and_is_stuck_after_one_project_poll(self):
+    def test_stalls_after_2_hours(self):
         j = job("j1", "building", idle_h=2.1)
-        self.assertIn("stalled:j1:%s" % j["last_activity_at"], keys(project(drive="auto", sections=[section("a", "active", j)], jobs=[j])))
-        self.assertEqual(keys(project(sections=[section("a", "active", j)], jobs=[j])), [])
-        since = {}
-        for drive, want in (("auto", True), ("plan", False)):
-            p = dict(project(drive=drive, sections=[section("a", "ready")]), id="p-" + drive)
-            keys(p, NOW, since)
-            got = [k for k in keys(p, NOW + PROJECT_EVERY, since) if k.startswith("stuck:")]
-            self.assertEqual(bool(got), want, drive)
+        self.assertIn("stalled:j1:%s" % j["last_activity_at"], keys(project(sections=[section("a", "active", j)], jobs=[j])))
 
     def test_verify_fault(self):
         a, b = job("j1", "done"), job("j2", "done", role="change")
-        p = dict(project(drive="auto", sections=[section("a", "done", a), section("b", "skipped")], jobs=[a, b]),
+        p = dict(project(sections=[section("a", "done", a), section("b", "skipped")], jobs=[a, b]),
                  verify_requested_at="2026-12-15T00:00:00.000Z")
         got = [k for k in keys(p) if k.startswith("verify:")]
         self.assertEqual(len(got), 1)
@@ -124,7 +118,6 @@ class Faults(unittest.TestCase):
         self.assertEqual(len(again), 1)
         self.assertNotEqual(again, got)
         self.assertEqual([k for k in keys(dict(p, verify_requested_at=None)) if k.startswith("verify:")], [])
-        self.assertEqual([k for k in keys(dict(p, drive="plan")) if k.startswith("verify:")], [])
         self.assertNotEqual([k for k in keys(p, now=NOW + 86400) if k.startswith("verify:")], got)
 
 
@@ -162,22 +155,21 @@ class ManagerListener(Case):
         self.assertEqual(cmd.argv[cmd.argv.index("--model") + 1], "opus")
         self.assertIn("failed:%s" % jid, cmd.stdin)
 
-    def test_at_most_6_runs_per_project_per_day(self):
+    def test_at_most_12_runs_per_project_per_day(self):
         self.run_for(1)  # the first tick adopts the saved state
         self.L.manager_runs[self.pid] = [utc(self.w.now)[:10], pm.RUNS_PER_DAY]
-        self.queue("manager:review:%s:%s" % (self.pid, utc(self.w.now)[:10]), auto=False)
+        self.queue("manager:review:%s:%s" % (self.pid, utc(self.w.now)[:10]))
         self.run_for(2 * PROJECT_EVERY + 5)
         self.assertEqual(self.managers(), [])
 
-    def queue(self, key, auto=True, **kw):
+    def queue(self, key, **kw):
         """A fault the scan queued, as _manager_check does (first=True: as _manager_first does)."""
         plan = self.w.jobs[self.plan]
-        self.L.manager_q[key] = dict(kw, job={k: plan.get(k) for k in JOB_KEYS}, trigger="Fault %s: x" % key[8:], auto=auto)
+        self.L.manager_q[key] = dict(kw, job={k: plan.get(k) for k in JOB_KEYS}, trigger="Fault %s: x" % key[8:])
 
     def capped(self):
-        self.w.projects[self.pid]["drive"] = "auto"
         self.run_for(1)
-        self.L.manager_runs[self.pid] = [utc(self.w.now)[:10], pm.AUTO_RUNS_PER_DAY]
+        self.L.manager_runs[self.pid] = [utc(self.w.now)[:10], pm.RUNS_PER_DAY]
 
     def test_S3d_the_cap_ask_waits_for_a_leftover_claude_sign_in_helpmee(self):
         probes = Probes(self.tmp.name, self.w)
@@ -193,7 +185,7 @@ class ManagerListener(Case):
         self.run_for(120)
         self.assertIsNone(self.L.login_hold)
         day = utc(self.w.now)[:10]
-        self.L.manager_runs = {self.pid: [day, pm.AUTO_RUNS_PER_DAY],
+        self.L.manager_runs = {self.pid: [day, pm.RUNS_PER_DAY],
                                "recovery:%s" % self.pid: [day, pm.RECOVERY_RUNS_PER_DAY]}
         self.queue("manager:stalled:j9:2026-12-15T00:00:00Z")
         self.hub.calls.clear()
@@ -260,15 +252,14 @@ class ManagerListener(Case):
         self.assertEqual(self.L.tries.get(key), 0)
         self.assertEqual([f for f in self.w.flags if f["kind"] == "helpmee"], [])
 
-    def test_auto_projects_get_12_runs_a_day_and_plan_6(self):
-        self.w.projects[self.pid]["drive"] = "auto"
+    def test_a_project_gets_12_runs_a_day(self):
         self.run_for(1)
         self.L.manager_runs[self.pid] = [utc(self.w.now)[:10], 6]
         self.fail_section()
         self.run_for(2 * PROJECT_EVERY + 5)
         self.assertEqual(len(self.managers()), 1)
         self.assertEqual(self.L.project_plans[self.pid][0]["id"], self.plan)
-        self.assertEqual(self.L.project_plans[self.pid][1], "auto")
+        self.assertEqual(pm.RUNS_PER_DAY, 12)
 
     def test_one_run_per_project_at_a_time(self):
         self.fail_section("a")

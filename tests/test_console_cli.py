@@ -257,34 +257,19 @@ if __name__ == "__main__":
 
 
 class TestDrive(Case):
-    """v3.25: the drive of a job."""
+    """Hub v3.120: every job runs in AUTO, so the console offers no drive."""
 
-    def test_AC_5_1_create_drive_plan_sends_it(self):
-        rc, out = self.run_cli("create", "--repo", "a/b", "--title", "t", "--prompt", "p", "--drive", "plan")
-        self.assertEqual(rc, 0, out)
-        self.assertEqual(self.hub.calls[-1][3]["drive"], "plan")
-        rc, _ = self.run_cli("create", "--json", '{"repo": "a/b", "title": "t", "prompt": "p"}', "--drive", "plan")
-        self.assertEqual(self.hub.calls[-1][3]["drive"], "plan")
-
-    def test_AC_5_1_create_without_drive_sends_none(self):
+    def test_create_sends_no_drive(self):
         self.run_cli("create", "--repo", "a/b", "--title", "t", "--prompt", "p")
-        self.assertNotIn("drive", self.hub.calls[-1][3])  # an older hub refuses unknown keys; the hub default is auto
+        self.assertNotIn("drive", self.hub.calls[-1][3])
 
-    def test_AC_5_1_bad_drive_is_refused_here(self):
-        rc, _ = self.run_cli("create", "--repo", "a/b", "--title", "t", "--prompt", "p", "--drive", "x")
-        self.assertEqual(rc, 2)
-        self.assertEqual(self.hub.calls, [])
-
-    def test_AC_5_2_drive_routes(self):
-        for argv, path, body in (
-            (("drive", "J1", "plan"), "/console/jobs/J1/drive", {"drive": "plan"}),
-            (("drive", "J1", "auto"), "/console/jobs/J1/drive", {"drive": "auto"}),
-        ):
+    def test_no_command_picks_or_changes_a_drive(self):
+        for argv in (("create", "--repo", "a/b", "--title", "t", "--prompt", "p", "--drive", "plan"),
+                     ("create", "--repo", "a/b", "--title", "t", "--prompt", "p", "--drive", "auto"),
+                     ("drive", "J1", "plan"), ("drive", "J1", "auto")):
             with self.subTest(argv=argv):
-                self.hub.calls.clear()
-                rc, out = self.run_cli(*argv)
-                self.assertEqual(rc, 0, out)
-                self.assertEqual(self.hub.calls, [(TOKEN, "POST", path, body)])
+                self.assertEqual(self.run_cli(*argv)[0], 2)
+        self.assertEqual(self.hub.calls, [])
 
     def test_AC_3_allow_merge_is_gone(self):
         rc, _ = self.run_cli("allow-merge", "J1")

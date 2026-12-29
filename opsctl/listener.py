@@ -22,9 +22,7 @@ one repo. A job counts on its repo and every repo in its `related_repos` while i
 dead slot takes no room. A job's branch (job.branch, else ops/<job id>) is held on each of its repos while its slot
 runs, waits or is dead (its worktree stays on it): two jobs on one branch never run at once. The hub picks the
 approved job a claim returns, so a job without room here is held as a "queued" slot: its lease is renewed, nothing
-runs, and it starts in queue order (common.queue_key: the hub's queue level, one up per full day held here and at most
-to 1, then restarted jobs, then the oldest; an older hub's priority alone) once its repos have room, its branch is
-free, a build slot is open and usage is not near the limit. Before a held job takes a slot, an approved job that goes
+runs, and it starts in queue order (common.queue_key) once its repos have room, its branch is free, a build slot is open and usage is not near the limit. Before a held job takes a slot, an approved job that goes
 before it and has room is claimed, at most one such claim per poll, also while the held queue is full. Resumes
 follow the same order and go before held jobs. A running job is never stopped for a more urgent one. A restart or
 resume waits for room on its repos too. Qualifiers have their own limit (QUALIFIERS) and never count toward max_builds. A held slot runs nothing, so it takes no build slot: only

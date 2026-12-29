@@ -184,8 +184,10 @@ class SlotsMixin:
             if not job or job.get("state") != "building":
                 self._drop(jid, "held job is %s now" % ((job or {}).get("state") or "gone"), now)
                 continue
-            del self.slots[jid]
+            since = self.slots.pop(jid)["queued_at"]
             self.start_stage(jid, "builder", job, now)
+            if self.slots.get(jid, {}).get("state") == "queued":
+                self.slots[jid]["queued_at"] = since
         return claimed
 
     def _resume_waiting(self, now):

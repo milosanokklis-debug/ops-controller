@@ -1,17 +1,14 @@
 # How the hub works
 
 The hub holds the jobs. A listener on each PC (`opsctl listen`) claims them and starts one agent per stage. Agents
-talk to the hub through `opsctl job`; each role may make only its own calls. Commands: `opsctl docs opsctl`. Hub
-API: `opsctl docs api` (ops-hub's `docs/api.md`; it says so when that is not available).
+talk to the hub through `opsctl job`; each role may make only its own calls. Commands: `opsctl docs opsctl`. Hub API: `opsctl docs api`.
 
 ## Roles
 
 - Owner: writes jobs, answers questions, approves handoffs.
-- Lane console: the owner's session for one lane; creates, approves and answers jobs on the owner's behalf.
+- Lane console: the owner's session for one lane; creates, approves and answers jobs on the owner's behalf. `opsctl console report`: its status.
 - Concierge: the owner's session above the lanes; does the same in every lane and passes messages to lane consoles.
-- Status report: the hub writes it, without a model. Asked for a status, a lane console runs `opsctl console report`, the
-  Concierge `opsctl concierge report` (every lane). The hub also puts it in each console's chat once a day when something
-  changed, at 08:00 unless the owner moves it (`--at 09:00`) or stops it (`--at off`).
+  `opsctl concierge report`: the status of all lanes. The hub posts both in the console's chat once a day after a change.
 - BigBossSteven: answers Builder questions and, for `auto`-drive jobs, the Qualifier's first.
 - Qualifier (in an AI-managed project the Job-planner): reads the repos, asks the owner, stores the handoff, brief, Builder, tier and mode.
 - Builder: builds the approved handoff test first and opens the PR. A local-builder works on the PC with no PR.

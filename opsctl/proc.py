@@ -32,10 +32,50 @@ def _pid_ok(pid):
     return isinstance(pid, int) and not isinstance(pid, bool) and 1 < pid < PID_MAX
 
 
+def _parent(pid):
+    """The pid of the parent, 0 when it cannot be read."""
+    try:
+        with open("/proc/%d/stat" % pid, "rb") as f:
+            return int(f.read().rpartition(b")")[2].split()[1])  # the name before it can hold spaces and ")"
+    except OSError:
+        pass
+    try:  # no /proc (macOS)
+        out = subprocess.run(["ps", "-o", "ppid=", "-p", str(pid)], capture_output=True, text=True, timeout=10).stdout
+        return int(out.strip() or 0)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return 0
+
+
+def ancestors():
+    """The pids above this process, the nearest first."""
+    pid = os.getppid()
+    while pid > 0:
+        yield pid
+        pid = _parent(pid)
+
+
+def start_env(pid):
+    """The environment pid was started with, which its children cannot change: {} when it cannot be read, None on a
+    system without /proc."""
+    if not os.path.isdir("/proc/self"):
+        return None
+    try:
+        with open("/proc/%d/environ" % pid, "rb") as f:
+            words = os.fsdecode(f.read()).split("\0")
+    except OSError:
+        return {}
+    return dict(w.split("=", 1) for w in words if "=" in w)
+
+
 def is_ours(pid, needle):
+    """is_claude, and safe to signal: not this process or its group."""
+    return _pid_ok(pid) and pid not in (os.getpid(), os.getpgrp()) and is_claude(pid, needle)
+
+
+def is_claude(pid, needle):
     """pid is a live claude process whose command line names needle (a slug or session id). A recorded pid can be
     stale or reused after a reboot, so a bare kill(pid, 0) is not enough."""
-    if not _pid_ok(pid) or pid == os.getpid() or pid == os.getpgrp():
+    if not _pid_ok(pid):
         return False
     try:
         os.kill(pid, 0)

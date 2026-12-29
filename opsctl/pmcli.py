@@ -3,8 +3,9 @@
 The listener names the board in OPSCTL_BOARD_ID; OPSCTL_JOB_ID is the project's plan job, or on a standing board the job
 of the event, and gets the HELPMEEs. Every action needs --why, is held to the board's limits first (opsctl/limits.py) and
 is logged as `manager: <action>: <why>` in the project's changes or the board's log (hub contract v3.109).
-OPSCTL_PM_EVENT names the event of the run. An owner run is one whose event is an owner message in this board's chat (hub
-contract v3.113): only it may reply and cancel a person's job, and its message is the yes to a priority or a new job.
+An owner run is one the listener started for an owner message in this board's chat (hub contract v3.113): only it may reply
+and cancel a person's job, and its message is the yes to a priority or a new job. The listener's record of the run says which
+event that was (_event); OPSCTL_PM_EVENT only has to agree with it. What this cannot stop: docs/design.md, "owner run".
 Exit 0 done, 1 hub error, 2 refused.
 """
 import argparse
@@ -15,7 +16,7 @@ import sys
 import time
 from typing import NamedTuple
 
-from opsctl import ci, config, fastfix, state
+from opsctl import ci, config, fastfix, proc, state
 from opsctl.agents import board_id, is_plan, job_prs, pm_questions
 from opsctl.claude import RepoError, parse_repo
 from opsctl.hub import HubError, seconds
@@ -29,6 +30,7 @@ RUNNING = ("qualifying", "building", "review")
 NOT_A_PERSONS = re.compile(r"project:[^:]+:(section|job:pm):|pm:")  # idempotency keys of jobs a plan or a PM started
 PREFIX = "PM: "  # starts its devops flags and HELPMEEs; hub v3.109 takes such a HELPMEE on a done job of a standing board
 LAST_PROGRESS = 500
+_MESSAGE = re.compile(r"message:(\d+)")  # the event of an owner message
 OWNER_ONLY = ("reply",)
 ASKS_THE_CHAT = OWNER_ONLY + ("cancel", "priority", "new-job", "remember", "forget")  # these differ in an owner run
 JOBS_PER_MESSAGE = 5
@@ -111,12 +113,13 @@ def parser():
     return p
 
 
-def main(argv, env=None, hub=None, out=None, gh=None):
-    """gh: argv -> (rc, stdout), for the PRs in `show` (default: the gh CLI)."""
+def main(argv, env=None, hub=None, out=None, gh=None, run=None):
+    """gh: argv -> (rc, stdout), for the PRs in `show` (default: the gh CLI). run: () -> the listener's record of the PM run
+    this process is in, or None (default: _started_run)."""
     env = os.environ if env is None else env
     out = out or sys.stdout
     try:
-        return _run(argv, env, hub, out, ci.Reads(gh or _gh))
+        return _run(argv, env, hub, out, ci.Reads(gh or _gh), run or (lambda: _started_run(env)))
     except Refused as e:
         out.write("opsctl pm: refused: %s\n" % e)
         return 2
@@ -125,13 +128,14 @@ def main(argv, env=None, hub=None, out=None, gh=None):
         return 1
 
 
-def _run(argv, env, hub, out, gh):
+def _run(argv, env, hub, out, gh, run):
     event_id, board = env.get("OPSCTL_JOB_ID") or "", env.get("OPSCTL_BOARD_ID") or ""
     if env.get("OPSCTL_ROLE") != "pm" or not _ID.match(event_id) or not _ID.match(board):
         raise Refused("only for a project manager the listener started (OPSCTL_ROLE, OPSCTL_JOB_ID, OPSCTL_BOARD_ID)")
     args = parser().parse_args(list(argv))
     if args.action != "show" and not args.why.strip():
         raise Refused("--why may not be empty")
+    event = _event(env, run()) if args.action in ASKS_THE_CHAT else None
     if hub is None:
         from opsctl.hub import CliHub
         hub = CliHub(cli=config.hub_cli(), env=dict(env))
@@ -139,7 +143,7 @@ def _run(argv, env, hub, out, gh):
         shown = _own_job(hub, board, args.job) if args.job else _board(hub, board, env, gh)
         out.write(json.dumps(shown, indent=1, sort_keys=True) + "\n")
         return 0
-    seq = _owner_message(hub, board, env.get("OPSCTL_PM_EVENT") or "") if args.action in ASKS_THE_CHAT else None
+    seq = _owner_message(hub, board, event) if event else None
     if args.action in OWNER_ONLY and seq is None:
         raise Refused("only in a run the owner's message started, on a hub that has the chat (v3.113)")
     job = _own_job(hub, board, getattr(args, "job", None) or event_id)
@@ -170,9 +174,36 @@ class Act(NamedTuple):
         log_change(self.hub, self.p, text, job_id or self.job["id"], kind=kind)
 
 
+def _started_run(env):
+    """The listener's record of the PM run this process is in, None without one. The run is the topmost process above this one
+    that was started as a PM: what a run starts itself is below it. Its own start environment names the state dir; without
+    /proc only env can."""
+    found = None
+    for pid in proc.ancestors():
+        started = proc.start_env(pid)
+        if started is None:
+            found = state.pm_run(config.state_dir(env), pid) or found
+        elif started.get("OPSCTL_ROLE") == "pm":
+            found = state.pm_run(config.state_dir(started), pid)
+    return found
+
+
+def _event(env, record):
+    """The event this run was started for, from the listener's record of it. Without a record no run is an owner run."""
+    event = env.get("OPSCTL_PM_EVENT") or ""
+    if record is None:
+        if _MESSAGE.fullmatch(event):
+            raise Refused("this is not a run the listener started for an owner's message")
+        return event
+    if (event, env["OPSCTL_BOARD_ID"], env["OPSCTL_JOB_ID"]) != (
+            str(record.get("key")).partition(":")[2], record.get("board"), record.get("job_id")):
+        raise Refused("OPSCTL_PM_EVENT, OPSCTL_BOARD_ID and OPSCTL_JOB_ID are not those the listener started this run with")
+    return event
+
+
 def _owner_message(hub, board, event):
     """The seq of the owner message that started this run, None in an event run and on a hub without the chat."""
-    m = re.fullmatch(r"message:(\d+)", event)
+    m = _MESSAGE.fullmatch(event)
     if not m:
         return None
     try:

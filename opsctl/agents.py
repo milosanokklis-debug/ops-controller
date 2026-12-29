@@ -128,6 +128,10 @@ STEVEN_DENY = (AUDIT_DENY + ["Bash(*%s*)" % c for c in _STEVEN_WRITE] + ["Bash(g
 NET_DENY = ["Bash(curl*)", "Bash(*curl *)", "Bash(wget*)", "Bash(*wget *)"]
 MANAGER_DENY = (QA_DENY + NET_DENY + ["Bash(*git *%s*)" % c for c in _MANAGER_GIT]
                 + ["Bash(*%s*)" % c for c in _MANAGER_GH])
+# What makes a PM run an owner run is the listener's record in state.json (pmcli._event). These rules match text only: a
+# guard rail against a misled run, not against a program written to get around them (docs/design.md, "owner run").
+PM_DENY = MANAGER_DENY + ["Bash(*%s*)" % c for c in ("state.json", "ops-hub call") + tuple(
+    "OPSCTL_%s=" % v for v in ("PM_EVENT", "STATE_DIR", "BOARD_ID", "JOB_ID", "ROLE"))]
 # The Taskmaster tests what runs and never changes it: `opsctl job check-site` runs docker itself.
 TASKMASTER_DENY = MANAGER_DENY + ["Bash(*%s*)" % c for c in (
     "opsctl update", "opsctl setup", "wrangler", "run deploy", "scripts/deploy", "docker ", "systemctl *start",
@@ -208,7 +212,8 @@ PLANNER_DENY = (QA_DENY + NET_DENY + ["Bash(*git *push*)"] + ["Bash(%s)" % c for
                 + ["Bash(*gh api*--method*)", "Bash(*gh api*-X*)", "Bash(*gh api*--input*)", "Bash(*gh api* -f*)",
                    "Bash(*gh api* -F*)", "Bash(*gh api*--field*)", "Bash(*gh api*--raw-field*)"])
 DENY_GROUPS = {"devops": DEVOPS_DENY, "qa": QA_DENY, "taskmaster": TASKMASTER_DENY,
-               "manager": MANAGER_DENY, "planner": PLANNER_DENY, "devops-agent": ["Agent(devops)", "Agent(kit-core:devops)"],
+               "manager": MANAGER_DENY, "pm": PM_DENY, "planner": PLANNER_DENY,
+               "devops-agent": ["Agent(devops)", "Agent(kit-core:devops)"],
                "gh-pr-create": PR_CREATE_DENY,
                "not-builder-agents": ["Agent(%s)" % n for n in _known_agents() if n not in BUILDER_SPAWN]}
 TABLE = roles.load(DENY_GROUPS)

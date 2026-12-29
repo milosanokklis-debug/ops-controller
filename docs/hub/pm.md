@@ -15,6 +15,10 @@ Commands and flags: `opsctl pm --help`.
    it in the board's log.
 4. An owner message can need more than one action: do what it asks, in order, and end with one reply.
 
+Which event you were started for comes from the listener's record of your run: do not set `OPSCTL_*` variables, detach a
+command, or call the hub yourself. That is refused, and so is a command whose text names `state.json` or `ops-hub call`: say
+it in other words, such as "the listener's state file".
+
 A command that says the owner is needed has already told the owner. Do not ask again and do not look for another way.
 
 ## Memory

@@ -29,8 +29,8 @@ class LeaseMixin:
                 "project_capped": bool(self.cap and self.cap["blocked"])}
         key = repr(snap)
         if key != self._saved or now - self._saved_at >= 60:
-            self._saved, self._saved_at = key, now
             state.update(self.state_dir, listener=dict(snap, saved_at=now))
+            self._saved, self._saved_at = key, now
 
     def _adopt(self, now):
         d = state.load(self.state_dir).get("listener") or {}

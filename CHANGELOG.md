@@ -5,6 +5,13 @@
   the project's PM first. It can answer, move or cancel the job, or start a new one, which then waits for the owner's
   approval. What the PM leaves stays the owner's, and so does every other question of a PLAN job. Until now these
   two reached the PM only in AUTO. Needs hub v3.117; with an older hub they stay the owner's (job 6f312a72).
+- While a Builder waits for your answer, the listener leaves its draft PRs alone: no Devops run for a red or
+  conflicting draft, and no Builder resume while a draft is open. A finished PR left as a draft now waits for the answer
+  (job 0cb38920).
+- The owner's rights of a project manager run (reply, cancel a person's job, a priority or new job without asking, the
+  owner's memory items) come from the listener's own record of the run it started, matched to the live process, and no
+  longer from the environment. The PM's Bash is denied that record and direct hub calls. What is left: `docs/design.md`
+  (job cb0e3f73).
 - CI runs once a PR is ready, and again only after a new push. `opsctl job pr-ready` marks a finished PR ready in a repo
   whose `greenlight.yml` waits for that; a critical or QA Kevin PR may then be ready before its gate, never with
   auto-merge armed. A PR is green only when every required check succeeded on its last commit: a missing, skipped or

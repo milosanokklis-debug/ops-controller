@@ -100,8 +100,8 @@ class CiWatchMixin:
 
     def _helpmee_recheck(self, jid, s, job, now):
         """A Builder waiting HELPMEE_RECHECK_SECS on owner questions only: its PR green resumes it, red or conflicting
-        sets devops (one devops flag per waiting period; green still resumes after it). Nothing while Devops is on the
-        job; one PR read per HELPMEE_RECHECK_EVERY, no hub reads."""
+        sets devops (one devops flag per waiting period; green still resumes after it). Draft PRs get neither, and any
+        open draft holds the resume. Nothing while Devops is on the job; one PR read per HELPMEE_RECHECK_EVERY, no hub reads."""
         since, open_q = s.get("waiting_since"), _open_questions(job)
         if s.get("role") != "builder" or since is None or now - since < HELPMEE_RECHECK_SECS \
                 or job.get("state") != "building" or not open_q or any(q.get("audience") != "owner" for q in open_q) \
@@ -116,14 +116,15 @@ class CiWatchMixin:
         if not job.get("pr_url") and not self._job_prs(job, now):
             self._ci_note(jid, "listener: PR found", pr_url=prs[0][0])
         views = [(pr, self._read_pr(jid, pr, now)) for pr, _, _, _ in prs]
-        sts = [(pr, v["status"]) for pr, v in views if v and v["open"]]
+        opened = [(pr, v) for pr, v in views if v and v["open"]]
+        sts = [(pr, v["status"]) for pr, v in opened if not v["draft"]]
         bad = [(pr, st) for pr, st in sts if st in ("red", "conflict")]
         if bad:
             if s.get("recheck_done") != since:
                 s["recheck_done"] = since
                 self._flag_devops(jid, job, "builder waited %d h on an owner question; PR %s CI %s: devops"
                                   % ((now - since) // 3600, bad[0][0], bad[0][1]))
-        elif sts and all(v for _, v in views) and all(st == "green" for _, st in sts) \
+        elif sts and len(sts) == len(opened) and all(v for _, v in views) and all(st == "green" for _, st in sts) \
                 and not self._resume_held(jid, now):
             urls = " ".join(pr for pr, _ in sts)
             self._relaunch(jid, s, job, now, note="listener: PR %s checks are green; merge it normally (no --admin) "
@@ -561,7 +562,7 @@ class CiWatchMixin:
             self.ci.pop(pr, None)  # merged or closed: nothing left to watch
             return False
         if st["cross"] or st["branch"] != branch or not st["head"]:
-            return False  # merged, closed, from a fork or not the job's branch: not ours to touch
+            return False  # from a fork or not the job's branch: not ours to touch
         rec = self.ci.setdefault(pr, {"job_id": jid, "attempts": 0})
         if self._start_ci(jid, pr, st, rec, now):
             return True

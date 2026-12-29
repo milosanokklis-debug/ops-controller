@@ -6,7 +6,7 @@ import os
 import re
 import time
 
-from opsctl import limits, pmcli, settings
+from opsctl import limits, pmcli, settings, state
 from opsctl.hub import HubError
 from opsctl.listen.project_scribe import PROJECT_EVERY
 from tests.agentsim import ScriptLauncher
@@ -85,9 +85,11 @@ class PmCase(Case):
         return [c.stdin for (c, _), k in zip(self.pms(), self.kinds_of_pms()) if k == kind]
 
     def act(self, *argv):
-        """The newest PM run calls opsctl pm, with the environment the listener gave it."""
+        """The newest PM run calls opsctl pm, with the environment the listener gave it and the record it saved."""
         out = io.StringIO()
-        self.assertEqual(pmcli.main(list(argv), env=self.pms()[-1][1], hub=self.hub, out=out), 0, out.getvalue())
+        aux = state.load(self.sd)["listener"]["aux"]
+        run = lambda: next(a for a in aux.values() if a["role"] == "pm" and a["board"] == self.board)
+        self.assertEqual(pmcli.main(list(argv), env=self.pms()[-1][1], hub=self.hub, out=out, run=run), 0, out.getvalue())
 
     def chat_reads(self):
         return len([c for c in self.hub.calls if c[0] == "board_chat"])

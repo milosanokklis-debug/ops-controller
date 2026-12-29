@@ -1618,6 +1618,16 @@ class WaitingBuilderRecheckTest(Case):
         self.assertEqual(len(flags), 1, flags)
         self.assertIn("PR %s CI red" % self.URL, flags[0]["reason"])
 
+    def test_0cb38920_red_draft_that_becomes_ready_gets_devops(self):
+        from tests.test_ci_watch import RED
+        jid = self.waiting(RED)
+        self.gh.views[self.URL]["isDraft"] = True
+        self.run_for(61 * 60)
+        self.assertEqual(self.devops(jid), [])
+        self.gh.views[self.URL]["isDraft"] = False
+        self.run_for(31 * 60)
+        self.assertEqual(len(self.devops(jid)), 1)
+
     def test_0cb38920_draft_that_becomes_ready_resumes_builder(self):
         from tests.test_ci_watch import GREEN
         jid = self.waiting(GREEN)

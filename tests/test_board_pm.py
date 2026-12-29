@@ -992,7 +992,9 @@ class PlanDrive(ManagedProject, PmCase):
         """A PLAN job whose Qualifier asks `text`, 900 s later: the job and the question."""
         jid = self.qualifying(**{**self.on_board, **kw})
         self.L.launcher = ScriptLauncher(self.hub, [(agent, lambda a: a.job("ask", "--text", text), 3)])
-        self.run_for(20)
+        for _ in range(60):
+            if self.w.jobs[jid]["state"] != "needs_answers":
+                self.run_for(5)
         self.L.launcher = self.launcher
         self.run_for(900)
         self.assertEqual(self.w.jobs[jid]["state"], "needs_answers", self.logs)
@@ -1006,7 +1008,7 @@ class PlanDrive(ManagedProject, PmCase):
                     runs = len(self.roles())
                     jid, qid = self.asks(text, **role)
                     self.assertEqual(self.roles()[runs:], ["pm"], self.logs)
-                    self.assertEqual(self.pms()[-1][1]["OPSCTL_JOB_ID"], self.plan)
+                    self.assertEqual(self.pms()[-1][1]["OPSCTL_BOARD_ID"], self.board)
                     self.assertIn("Event question:%s: " % qid, self.said())
                     self.assertIn(text, self.said())
                     self.end("pm")

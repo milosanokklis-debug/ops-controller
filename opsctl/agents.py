@@ -290,6 +290,19 @@ def is_plan(job):
     return (job or {}).get("drive") == "plan"
 
 
+PM_QUESTIONS = ("Does not fit:", "More jobs:")  # ops-hub's MANAGER_PREFIXES has the same two (contract v3.117)
+
+
+def pm_questions(job):
+    """The open questions a Job-planner asks the project's PM. In a managed project (the caller checks that) they are his
+    first also on a PLAN job, where every other owner question is the owner's alone."""
+    j = job or {}
+    if j.get("state") != "needs_answers" or j.get("project_role") not in ("section", "change"):
+        return []
+    return [q for q in j.get("questions") or [] if q.get("audience") == "owner" and q.get("answer") is None
+            and str(q.get("text")).startswith(PM_QUESTIONS)]
+
+
 def opens(key, mode):
     """The table entry (opsctl/roles.json) of a role or agent name, when jobs of this mode start from it; else None."""
     entry = TABLE.get(key)

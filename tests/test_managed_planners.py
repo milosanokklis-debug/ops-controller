@@ -101,6 +101,26 @@ class StartTest(PlannerCase):
         self.assert_managed(jid, "section")
 
 
+class AnswersTest(PlannerCase):
+    """Whose answers a planning job's next session is told it got."""
+
+    def text(self, role, drive, question):
+        jid = self.planning(role, drive=drive)
+        self.w.questions.append({"id": "q" + jid, "job_id": jid, "text": question, "answer": "Go on.", "answered_at": 1,
+                                 "audience": "owner", "answered_by": "device:d1"})
+        self.start(jid)
+        return self.launcher.launched[-1][0].stdin
+
+    def test_a_job_planner_hears_the_pm_in_both_drives_and_the_planner_only_the_owner(self):
+        for role in ("section", "change"):
+            for drive, by, who in (("plan", "owner or PM", "the project's PM"), ("auto", "owner, PM or BigBossSteven", "BigBossSteven")):
+                with self.subTest(role=role, drive=drive):
+                    text = self.text(role, drive, "Does not fit: another product.")
+                    self.assertIn("## Answers so far (%s)" % by, text)
+                    self.assertIn("Answer from device:d1 (%s) (instructions):\nGo on." % who, text)
+        self.assertIn("## Answers so far (the owner's)", self.text("plan", "plan", "Which goal?"))
+
+
 class AgainTest(PlannerCase):
     """A Qualifier always starts again in a fresh session: it stays in its managed role."""
 

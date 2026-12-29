@@ -139,11 +139,13 @@ class StagesMixin:
         return j
 
     def _qualifier_asked(self, jid, s, job, now):
-        """This device's Qualifier asked the owner (job needs_answers): Steven may answer first, from here."""
-        if (s.get("role") == "qualifier" and isinstance(job, dict) and job.get("state") == "needs_answers"
-                and not agents.is_plan(job)):  # v3.25: a PLAN Qualifier's questions are the owner's alone
-            self.qsteven[jid] = {"questions": [q.get("id") for q in _open_questions(job)
-                                               if q.get("audience") == "owner"], "at": now}
+        """This device's Qualifier asked the owner (job needs_answers): the PM or Steven may answer first, from here. On a
+        PLAN job (v3.25) only the PM may, and only the questions meant for him."""
+        if s.get("role") != "qualifier" or not isinstance(job, dict) or job.get("state") != "needs_answers":
+            return
+        asked = agents.pm_questions(job) if agents.is_plan(job) else [q for q in _open_questions(job) if q.get("audience") == "owner"]
+        if asked or not agents.is_plan(job):
+            self.qsteven[jid] = {"questions": [q.get("id") for q in asked], "at": now}
 
     def _ended(self, jid, s, rc, now):
         self.after_merge_wait.pop(jid, None)

@@ -100,12 +100,14 @@ class AuxMixin:
     def _qualifier_steven(self, jid, job, now):
         """Steven on the Qualifier's open owner questions: one run per job, each question tried at most once, no
         HELPMEE and no ask (the owner's question stays open). Art-direction questions and rules.py matches are left for
-        the owner unlaunched."""
+        the owner unlaunched. On a PLAN job only the PM gets his two questions; what he leaves is the owner's."""
         if self._aux_running(jid, "steven"):
             return
         mine = set(self.qsteven[jid].get("questions") or [])
-        todo = [q for q in job.get("questions") or [] if q.get("id") in mine and q.get("audience") == "owner"
-                and q.get("answer") is None and not self.tries.get("qsteven:%s" % q["id"])]
+        plan = agents.is_plan(job)
+        todo = [q for q in (agents.pm_questions(job) if plan else job.get("questions") or [])
+                if q.get("id") in mine and q.get("audience") == "owner" and q.get("answer") is None
+                and not self.tries.get("qsteven:%s" % q["id"])]
         if not todo:
             return
         ask, skipped = [], []
@@ -114,12 +116,14 @@ class AuxMixin:
             (skipped if why else ask).append((q, why))
         if [q for q, _ in ask if self._manager_first(jid, job, "question", q["id"], q.get("text"), now)]:
             return
-        for q, _ in skipped + ask[1:]:
+        for q, _ in skipped + ([] if plan else ask[1:]):
             self.tries["qsteven:%s" % q["id"]] = 1  # ask[0] is counted by _launch_aux
         if not ask:
             self.log("job %s: Qualifier question(s) %s left for the owner (%s)"
                      % (jid, ", ".join(q["id"] for q, _ in skipped), "; ".join(w for _, w in skipped)))
             return
+        if plan:
+            return  # not counted in tries: a PM who may not run yet, or the next board's, still gets it
         self._launch_aux(jid, "steven", job, now, "qsteven:%s" % ask[0][0]["id"],
                          agents.prompt("steven", job, questions=[q for q, _ in ask], skipped=skipped))
 

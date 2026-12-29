@@ -132,6 +132,33 @@ def _items(text):
     return [x.strip() for x in text.split(",") if x.strip()]
 
 
+def _digest(body, project=""):
+    """The same request sent twice (a retry after a timeout) is one job or project on the hub."""
+    return hashlib.sha256((project + json.dumps(body, sort_keys=True)).encode("utf-8")).hexdigest()[:24]
+
+
+def _job_text(a):
+    """title, prompt, repo and related_repos of a new job's flags."""
+    if not (a.title and a.prompt):
+        raise Refused("create needs --title and --prompt")
+    if a.related and not a.repo:
+        raise Refused("--related needs --repo (without both, the Qualifier picks the repos)")
+    body = {"title": a.title, "prompt": a.prompt}
+    if a.repo:
+        body["repo"] = a.repo
+    if a.related:
+        body["related_repos"] = list(a.related)
+    return body
+
+
+def project_job(a, lane, project):
+    """(method, path, body) of `create` in one of the lane's projects; the hub sets the job's lane, path and flow."""
+    path = "/console/projects/%s/jobs" % _q(project)
+    body = _job_text(a)
+    body["idempotency_key"] = "console-%s-p%s-%s" % (lane, project[:8], _digest(body, project))
+    return "POST", path, body
+
+
 def route(a, stdin, lane, project=None):
     """(method, path, body) of the parsed command; project: a project console turn's project id."""
     if a.cmd == "jobs":
@@ -164,25 +191,15 @@ def route(a, stdin, lane, project=None):
             if project and ("project_id" in body or "project_role" in body):
                 raise Refused("the hub links the project from the turn; do not send project_id/project_role")
         else:
-            if not (a.title and a.prompt):
-                raise Refused("create needs --title and --prompt (or --json)")
-            if a.related and not a.repo:
-                raise Refused("--related needs --repo (without both, the Qualifier picks the repos)")
-            body = {"path": a.path, "title": a.title, "prompt": a.prompt}
-            if a.repo:
-                body["repo"] = a.repo
-            if a.related:
-                body["related_repos"] = list(a.related)
+            body = {"path": a.path, **_job_text(a)}
         if a.drive:
             body["drive"] = a.drive
         body.setdefault("flow", "v3")
         body.setdefault("lane", lane)
         if not body.get("path"):
             body["path"] = "."  # the hub needs a non-empty path
-        # the same job asked twice (a retry after a timeout) is one draft on the hub
-        digest = hashlib.sha256(((project or "") + json.dumps(body, sort_keys=True)).encode("utf-8")).hexdigest()[:24]
         scope = "%s-p%s" % (lane, project[:8]) if project else lane
-        body.setdefault("idempotency_key", "console-%s-%s" % (scope, digest))
+        body.setdefault("idempotency_key", "console-%s-%s" % (scope, _digest(body, project or "")))
         return "POST", "/console/jobs", body
     if a.cmd == "audit-run":
         if lane not in LANES:
@@ -215,8 +232,7 @@ def route(a, stdin, lane, project=None):
         body = {"lane": lane, "title": a.title, "proposal": a.brief, "mode": "managed", "goal": a.goal}
         if a.repo:
             body["repos"] = list(a.repo)
-        digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()[:24]
-        body["idempotency_key"] = "console-project-%s-%s" % (lane, digest)
+        body["idempotency_key"] = "console-project-%s-%s" % (lane, _digest(body))
         return "POST", "/console/projects", body
     base = "/console/jobs/%s" % _q(a.id)
     if a.cmd == "submit":

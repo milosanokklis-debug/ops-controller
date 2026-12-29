@@ -2,7 +2,7 @@
 
 They work only inside a live concierge turn: the listener puts the turn token in the console's env as
 OPS_CONSOLE_TOKEN. Every command names its lane with --lane; the hub refuses a job of another lane (403 wrong_lane) and
-logs each write as concierge.action. Prints the hub's JSON reply.
+logs each write as concierge.action. Prints the hub's JSON reply; a project is printed in a data block.
 `relay --wait` waits for the lane console's reply and prints it in a data block. `route` splits a request into parts,
 each with its lane, or null when the Concierge must ask.
 Exit 0 done, 1 hub refusal or hub unreachable, 2 refused here (bad usage or no token; nothing was sent).
@@ -39,8 +39,8 @@ def parser():
     p = _Parser(prog="opsctl concierge", description="the Concierge's commands in every lane (only inside its turn)")
     sub = p.add_subparsers(dest="cmd", parser_class=_Parser)
 
-    def command(name, text):
-        c = sub.add_parser(name, help=text)
+    def command(name, text, of=sub):
+        c = of.add_parser(name, help=text)
         c.add_argument("--lane", choices=LANES, required=True)
         return c
 
@@ -55,6 +55,16 @@ def parser():
     c.add_argument("--prompt", required=True)
     c.add_argument("--related", action="append", help="a related repo (repeatable)")
     c.add_argument("--path", default=".", help="where in the repo the work happens (default .)")
+    c.add_argument("--project", help="the id of the lane's project the job belongs to (a PLAN job; hub v3.120)")
+    command("projects", "the lane's projects (hub v3.120)").add_argument("--state")
+    pr = sub.add_parser("project", help="read or start one of a lane's projects (hub v3.120)").add_subparsers(
+        dest="action", parser_class=_Parser, required=True)
+    command("show", "one project: goal, doc, sections, jobs, log", pr).add_argument("id")
+    c = command("create", "an AI-managed project; the Project-Planner plans it, then the owner starts it", pr)
+    c.add_argument("--title", required=True)
+    c.add_argument("--brief", required=True, help="the proposal: what the project is for")
+    c.add_argument("--goal", required=True, help="what is true when the project is done")
+    c.add_argument("--repo", action="append", help="owner/name, repeatable; leave it out and the Qualifier picks the repos")
     for name, text in (("submit", "draft -> qualifying"), ("retry", "retry a job")):
         c = command(name, text)
         c.set_defaults(note=None)
@@ -71,6 +81,19 @@ def parser():
     c.add_argument("--wait", action="store_true", help="wait for the reply, up to 10 minutes")
     sub.add_parser("route", help="split a request into parts with their lane").add_argument("--text", required=True)
     return p
+
+
+def _request(a, stdin):
+    """(method, path, body) of a command, on its lane's Concierge route."""
+    if a.cmd == "project" and a.action == "show":
+        method, path, body = "GET", "/console/projects/%s" % console_cli._q(a.id), None
+    elif a.cmd == "create" and a.project is not None:
+        if a.path != ".":
+            raise Refused("--path does not go with --project")
+        method, path, body = console_cli.project_job(a, a.lane, a.project)
+    else:
+        method, path, body = console_cli.route(a, stdin, a.lane)
+    return method, path.replace("/console/", "/concierge/lanes/%s/" % a.lane, 1), body
 
 
 def _ok(turn, method, path, body=None):
@@ -194,9 +217,9 @@ def main(argv, env=None, out=None, hub=None, stdin=None, sleep=time.sleep, clock
         a = parser().parse_args(argv)
         if not a.cmd:
             raise Refused("a command is needed (opsctl concierge --help)")
+        method, path = "", ""
         if a.cmd not in ("relay", "route"):
-            method, path, body = console_cli.route(a, stdin, a.lane)
-            path = path.replace("/console/", "/concierge/lanes/%s/" % a.lane, 1)
+            method, path, body = _request(a, stdin)
         elif not a.text.strip():
             raise Refused("--text is empty")
         token = env.pop(console_cli.TOKEN_ENV, None)  # the hub CLI never sees it
@@ -215,7 +238,13 @@ def main(argv, env=None, out=None, hub=None, stdin=None, sleep=time.sleep, clock
             data = _ok(turn, method, path, body)
     except HubError as e:
         out.write("opsctl concierge: %s\n" % e)
+        if e.status == 404 and "/projects" in path:
+            out.write("opsctl concierge: no such project in this lane, or the hub is older than v3.120: update the hub\n")
         return 1
     text = json.dumps(data, indent=2, ensure_ascii=False)
-    out.write((data_block("%s console" % a.lane, text) if a.cmd == "relay" and a.wait else text) + "\n")
+    if a.cmd == "relay" and a.wait:
+        text = data_block("%s console" % a.lane, text)
+    elif method == "GET" and "/projects" in path:
+        text = data_block("%s projects" % a.lane, text)
+    out.write(text + "\n")
     return 0

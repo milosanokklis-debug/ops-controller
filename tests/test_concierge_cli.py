@@ -71,7 +71,7 @@ class TestCommands(Case):
         self.assertEqual(self.hub.calls, [])
 
     def test_has_no_owner_only_command(self):
-        for cmd in ("infra-approve", "drive", "flag", "clear", "project", "allow-merge", "audit-run"):
+        for cmd in ("infra-approve", "drive", "flag", "clear", "start-project", "allow-merge", "audit-run"):
             with self.subTest(cmd):
                 self.assertEqual(self.run_cli(cmd, "j-1", "--lane", "work")[0], 2)
         self.assertEqual(self.run_cli("create", "--lane", "work", "--title", "T", "--prompt", "P", "--drive", "auto")[0], 2)
@@ -87,6 +87,70 @@ class TestCommands(Case):
         rc, out = self.run_cli("approve", "j-1", "--lane", "work")
         self.assertEqual(rc, 1)
         self.assertIn("wrong_lane", out)
+
+
+class TestProjects(Case):
+    """Hub v3.120: read a lane's projects, create one, and create a job in one."""
+    LANES = ("personal", "work", "hub")
+    JOB = ("create", "--title", "T", "--prompt", "P", "--project", "p-1")
+    NEW = ("project", "create", "--title", "T", "--brief", "B", "--goal", "G", "--repo", "a/b")
+
+    def test_reads_call_the_lane_route_and_print_data(self):
+        for argv, path in ((("projects",), "/projects"), (("projects", "--state", "running"), "/projects?state=running"),
+                           (("project", "show", "p-1"), "/projects/p-1")):
+            for lane in self.LANES:
+                with self.subTest(lane=lane, argv=argv):
+                    self.hub.calls.clear()
+                    self.hub.replies = [(200, {"title": "Trip"})]
+                    rc, out = self.run_cli(*argv, "--lane", lane)
+                    self.assertEqual(rc, 0, out)
+                    self.assertEqual(self.hub.calls, [(TOKEN, "GET", "/concierge/lanes/%s%s" % (lane, path), None)])
+                    self.assertTrue(out.startswith("<<<data:"), out)
+                    self.assertIn('"title": "Trip"', out)
+
+    def test_writes_post_only_what_the_hub_takes_with_a_stable_key(self):
+        project = {"title": "T", "proposal": "B", "goal": "G", "mode": "managed", "repos": ["a/b"]}
+        for argv, path, body in (
+                (self.JOB, "/projects/p-1/jobs", {"title": "T", "prompt": "P"}),
+                ((*self.JOB, "--repo", "a/b", "--related", "c/d"), "/projects/p-1/jobs",
+                 {"title": "T", "prompt": "P", "repo": "a/b", "related_repos": ["c/d"]}),
+                (self.NEW, "/projects", project)):
+            keys = set()
+            for lane in self.LANES:
+                with self.subTest(lane=lane, argv=argv):
+                    self.hub.calls.clear()
+                    self.assertEqual([self.run_cli(*argv, "--lane", lane)[0] for _ in range(2)], [0, 0])
+                    first, again = self.hub.calls
+                    self.assertEqual(first, again)
+                    self.assertEqual(first[:3], (TOKEN, "POST", "/concierge/lanes/%s%s" % (lane, path)))
+                    keys.add(first[3].pop("idempotency_key"))
+                    self.assertEqual(first[3], dict(body, lane=lane) if path == "/projects" else body)
+            self.assertEqual(len(keys), 3)
+
+    def test_the_same_job_in_two_projects_has_two_keys(self):
+        for project in ("p-1", "p-2"):
+            self.run_cli(*self.JOB[:-1], project, "--lane", "work")
+        self.assertNotEqual(*[c[3]["idempotency_key"] for c in self.hub.calls])
+
+    def test_bad_usage_sends_nothing(self):
+        for argv in (("projects",), ("projects", "--lane", "all"), ("project", "--lane", "work"),
+                     ("project", "show", "--lane", "work"), (*self.JOB, "--lane", "all"), (*self.NEW, "--lane", "all"),
+                     (*self.JOB, "--lane", "work", "--path", "src"), (*self.JOB, "--lane", "work", "--related", "c/d"),
+                     (*self.JOB[:-1], "", "--lane", "work"), (*self.JOB, "--lane", "work", "--drive", "auto"),
+                     ("project", "create", "--lane", "work", "--title", "T", "--brief", "B"),
+                     ("project", "create", "--lane", "work", "--title", "T", "--brief", "B", "--goal", " "),
+                     (*self.NEW, "--lane", "work", "--drive", "auto"), ("project", "start", "p-1", "--lane", "work")):
+            with self.subTest(argv):
+                self.assertEqual(self.run_cli(*argv)[0], 2)
+        self.assertEqual(self.hub.calls, [])
+
+    def test_a_hub_without_the_routes_is_a_clear_refusal(self):
+        for argv in (("projects",), ("project", "show", "p-1"), self.NEW, self.JOB):
+            with self.subTest(argv):
+                self.hub.replies = [(404, {"error": "not_found", "detail": "no route"})]
+                rc, out = self.run_cli(*argv, "--lane", "work")
+                self.assertEqual(rc, 1)
+                self.assertIn("older than v3.120", out)
 
 
 class TestRelayWait(Case):

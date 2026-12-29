@@ -562,7 +562,7 @@ class CiWatchMixin:
             self.ci.pop(pr, None)  # merged or closed: nothing left to watch
             return False
         if st["cross"] or st["branch"] != branch or not st["head"]:
-            return False  # merged, closed, from a fork or not the job's branch: not ours to touch
+            return False  # from a fork or not the job's branch: not ours to touch
         rec = self.ci.setdefault(pr, {"job_id": jid, "attempts": 0})
         if self._start_ci(jid, pr, st, rec, now):
             return True

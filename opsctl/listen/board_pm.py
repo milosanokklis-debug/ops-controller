@@ -143,8 +143,8 @@ class BoardPmMixin:
             if self._aux_held(board, now):
                 continue
             k, event = "%s:pm" % job["id"], dict(e["event"], chat=self._pm_chat(board))
-            if self._launch_aux(str(job["id"]), "pm", job, now, key, agents.prompt("pm", job, event=event, env=self.env)):
-                self.aux[k]["problem"] = e["problem"]
+            if self._launch_aux(str(job["id"]), "pm", job, now, key, agents.prompt("pm", job, event=event, env=self.env),
+                                problem=e["problem"]):
                 self._pm_count(self.aux[k], 1)
             elif not e["flagged"] and kind != "qa-fail" and self.tries.pop(key, None):  # nobody else takes a board's own event
                 self.recover_next[key] = now + MERGE_REFUSED

@@ -61,6 +61,6 @@
     "model": "opus",
     "tools": ["Read", "Glob", "Grep", "Bash"],
     "allow": null,
-    "deny": ["manager"]
+    "deny": ["pm"]
   }
 }

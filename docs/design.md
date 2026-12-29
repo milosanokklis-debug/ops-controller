@@ -149,8 +149,16 @@ Role `pm` in the role table, for an AI-managed project (`mode: managed`) and for
 - The chat is a PM run started by the owner's message; there is no second agent. Every run's prompt has the board's memory
   as data, each item marked `owner (message <seq>)` or `PM's own note`; an owner run also has the chat and the results
   (`manager:` lines) of earlier runs. Owner messages start before the board's other events.
-- An owner run is one whose `OPSCTL_PM_EVENT` names an owner message in this board's chat; opsctl checks that at the hub.
-  Only it may `reply`, cancel a job of a person and change an owner's memory item, and its message is the yes to a
+- An owner run is one the listener started for an owner message in this board's chat. `opsctl pm` goes up from its own
+  process to the topmost one started as a PM, and reads the event, board and job of that pid and session from the listener's
+  record (`aux` in the `state.json` of the state dir that process was started with; saved right after the launch). It then
+  checks at the hub that the message is the owner's. `OPSCTL_PM_EVENT`, `OPSCTL_BOARD_ID` and `OPSCTL_JOB_ID` must agree
+  with the record; a run without one, such as a detached command, is never an owner run. Without `/proc` (macOS) the state
+  dir comes from the command's own environment.
+- What is left of that: all agents run as one OS user, and the PM's deny rules (`PM_DENY`: `state.json`, those variables,
+  `ops-hub call`) match text. A program written to get around them could still change `state.json`, pose as a claude process
+  or use the device key. Only a check at the hub, such as a token per run, would stop that; it is not built.
+- Only an owner run may `reply`, cancel a job of a person and change an owner's memory item, and its message is the yes to a
   `priority` or `new_job` limit that says ask. Its jobs have the key `chat:<board>:<seq>:<n>`, at most 5, outside the
   hub's 3 `pm:` jobs a day; an event run cannot cancel them.
 - A message to a board with no job known here reads the board once: a project's plan job, whatever the project's state, or

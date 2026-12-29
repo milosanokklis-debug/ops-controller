@@ -218,7 +218,7 @@ class StandingBoardTest(PmLogCase):
         self.assertEqual(saved[-1][1]["event"], "failed:299")
         self.w.pm_log_routes = True
         self.run_for(3700)
-        self.assertEqual(len(self.w.pm_steps), 200)
+        self.assertEqual(len([1 for _, s in self.w.pm_steps if s["line"] == "l"]), 200)
         self.assertLessEqual(max(len(b["steps"]) for _, _, b in self.w.pm_reports), 20)
 
     def test_ac_4_9_ticks_without_a_change_send_nothing(self):

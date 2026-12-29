@@ -66,7 +66,7 @@ from opsctl import agents, claude, progress, projectcap, rules, settings, state
 from opsctl.usage import WINDOWS, _num, utc
 from opsctl.hub import HubError, LeaseLost, quota_line
 from opsctl.listen.common import (  # re-exported: the old module surface
-    AUX_MAX, AUX_TRIES, CI_EVERY, CI_HANDBACK, CI_HOLD, CI_QUIET, CI_SETTLE, CMD_BACKOFF, ESCALATED, GONE, MAIN,
+    AUX_MAX, AUX_TRIES, CI_EVERY, MODE_WAIT_MAX, CI_HANDBACK, CI_HOLD, CI_QUIET, CI_SETTLE, CMD_BACKOFF, ESCALATED, GONE, MAIN,
     MERGE_REFUSED, MERGE_SETTLE, QUALIFIERS, RUNNING, UPDATE_POLL, UPDATE_UNIT, PidHandle, _active, _add_dirs, _open_questions, _pid_alive,
     _sid, _unheld_qualifying, _utc, dry_run, plan, priority, session_exists, update_job_device, update_notice)
 from opsctl.listen.audit import AuditMixin
@@ -130,6 +130,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.gh, self.ci_attempts = gh, ci_attempts  # gh(repo, argv) -> (rc, stdout); None: no CI watch
         self.ci = {}           # PR url -> {job_id, attempts, acted_at, fp, busy, ...} (saved)
         self.ci_next = {}      # PR url -> next time its checks may be read (memory only)
+        self.gh_rules = {}     # the cache of ci.Reads: required check names per repo and base branch (memory only)
         self.pr_seen = {}      # PR url -> (read at, ci.read() or None): one gh read per CI_EVERY (memory only)
         self.merge_next = {}   # job id -> next time its PRs are checked for a merge (memory only)
         self.recover_next = {}  # job id or manager-cap key -> next try (memory only)
@@ -189,6 +190,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.project_plans = {}  # project id -> (its plan job, drive), from the project poll or an owner message (memory only)
         self.project_next = 0  # next project poll (memory only)
         self.project_rows = {}  # project id -> (row_signature, time of its last full fetch) (memory only)
+        self.mode_unread = {}  # project id -> (when _is_managed may read its mode again after a failed read, the wait) (memory only)
         self.project_modes = {}  # project id -> (time of its last read, its mode), for managed.additions (memory only)
         self.cap = None        # the lane's last project cap check, projectcap.check() (memory only)
         self.cap_next = 0
@@ -232,9 +234,51 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self._save(now)
 
     def _qa_on(self, job):
-        """The job's PRs need QA Kevin's PASS (opsctl/qa.py), with this device's lane and qa_kevin setting."""
+        """The job's PRs need QA Kevin's PASS because of its lane (opsctl/qa.py `required`)."""
         from opsctl import qa
         return qa.required(job, {"lane": self.lane, "qa_kevin": self.qa_kevin})
+
+    def _is_managed(self, job, now):
+        """The job belongs to an AI-managed project. The project poll brings the mode of every active one. Any other is
+        read again once its mode is MODE_WAIT_MAX old, since the owner may plan a project again and change it: at most 144
+        small reads a day per project while a job of it is held. One that cannot be read counts as classic; the wait after
+        a failed read doubles from CI_EVERY to MODE_WAIT_MAX: at most 148 a day."""
+        pid = job.get("project_id")
+        if not pid:
+            return False
+        at, known = self.project_modes.get(pid, (None, None))
+        if at is not None and now - at < MODE_WAIT_MAX:
+            return known == "managed"
+        due, wait = self.mode_unread.get(pid, (0, CI_EVERY / 2))
+        if due > now:
+            return False
+        try:
+            known = self.hub.project_mode(pid)
+        except HubError as e:
+            wait = min(wait * 2, MODE_WAIT_MAX)
+            self.mode_unread[pid] = (now + wait, wait)
+            self.log("job %s: project %s not read, QA Kevin follows the job's lane: %s" % (job.get("id"), pid, e))
+            return False
+        self.mode_unread.pop(pid, None)
+        self.project_modes[pid] = (now, known)
+        return known == "managed"
+
+    def _qa_why(self, job, now, heads=None):
+        """Why the job's PRs need QA Kevin's PASS, or None (qa.why). heads: {pr: head sha}; without it the job's PRs are
+        read (_read_pr)."""
+        from opsctl import qa
+        in_managed = self._is_managed(job, now)
+        if in_managed and heads is None:
+            sts = {pr: self._read_pr(str(job.get("id")), pr, now) for pr in self._job_prs(job, now)}
+            heads = {pr: st and st["head"] for pr, st in sts.items()}
+        return qa.why(job, {"lane": self.lane, "qa_kevin": self.qa_kevin}, in_managed, self._reads(now), heads)
+
+    def _qa_said(self, job, now):
+        """What the Builder's prompt says of QA Kevin: True, False, or agents.ON_RISK while only the changed files decide."""
+        from opsctl import risk
+        if not self._is_managed(job, now):
+            return self._qa_on(job)
+        return True if risk.reason(job, []) else agents.ON_RISK
 
     def _near_now(self, now):
         """The last poll's reading, or the local usage reading right now (it can trip between polls)."""

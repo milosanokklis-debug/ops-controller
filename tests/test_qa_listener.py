@@ -3,7 +3,10 @@ import io
 import os
 import re
 
-from opsctl import jobcli, qa, watchdog
+from opsctl import agents, jobcli, qa, watchdog
+from opsctl.hub import HubError
+from opsctl.listen.common import MODE_WAIT_MAX
+from opsctl.listen.project_scribe import FULL_EVERY
 from tests.fakes import FakeHandle, agent_of
 from tests.test_ci_watch import GREEN, HEAD, URL
 from tests.test_gate import proof_file
@@ -92,6 +95,106 @@ class LaunchTest(KevinCase):
         flags = self.flags(jid, "helpmee")
         self.assertEqual(len(flags), 1, flags)
         self.assertIn("QA Kevin", flags[0]["reason"])
+
+
+class ManagedTest(KevinCase):
+    """A job of an AI-managed project gets QA Kevin only when a PR is risky."""
+
+    def project(self, jid, mode="managed"):
+        pid = self.w.create_project(self.lane, "Big", ["me/app"], doc="d", doc_version=1)
+        self.w.projects[pid]["mode"] = mode
+        self.w.jobs[jid]["project_id"] = pid
+        return pid
+
+    def kevins(self, files, mode="managed"):
+        self.gh.repo.files = files
+        self.project(self.requested(), mode)
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=960))
+        self.run_for(300)
+        return len(self.launched("qa-kevin"))
+
+    def test_a_requested_risky_pr_gets_him(self):
+        self.assertEqual(self.kevins(["src/lib/auth/session.ts"]), 1)
+
+    def test_unreadable_files_get_him(self):
+        self.assertEqual(self.kevins(False), 1)
+
+    def test_a_harmless_pr_does_not(self):
+        self.assertEqual(self.kevins(["docs/a.md"]), 0)
+
+    def test_a_classic_project_gets_him_and_no_file_list_is_read(self):
+        self.assertEqual(self.kevins(["docs/a.md"], "classic"), 1)
+        self.assertFalse([r for r in self.gh.repo.reads if "/files" in r])
+
+    def test_the_project_mode_is_not_read_on_every_poll(self):
+        self.kevins(["src/lib/auth/session.ts"])
+        self.hub.calls.clear()
+        self.run_for(300)
+        self.assertLessEqual(len([c for c in self.hub.calls if c[0] in ("get_project", "board")]), 1)
+
+    def held(self, state, secs):
+        """The project reads, full and small, of a review job that waits for secs, on a hub whose project rows say what
+        changed (v3.34)."""
+        jid = self.requested()
+        pid = self.project(jid)
+        self.w.projects[pid]["state"] = state
+        rows, self.gh.repo.files = self.hub.list_projects, ["docs/a.md"]
+        self.hub.list_projects = lambda **kw: [dict(p, change_seq=1) for p in rows(**kw)]
+        self.hub.calls.clear()
+        self.run_for(secs)
+        return [len([c for c in self.hub.calls if c[0] == kind]) for kind in ("get_project", "board")]
+
+    def test_the_mode_of_an_active_project_comes_from_the_project_poll(self):
+        full, small = self.held("active", 7200)
+        self.assertLessEqual(full, 7200 // FULL_EVERY + 1)
+        self.assertLessEqual(small, 1, "only until the next poll lists it")
+
+    def test_the_mode_of_a_project_the_poll_does_not_list_is_a_small_read_every_ten_minutes(self):
+        full, small = self.held("done", 7200)
+        self.assertEqual(full, 0)
+        self.assertIn(small, range(2, 7200 // MODE_WAIT_MAX + 2))
+
+    def test_a_project_planned_again_and_made_classic_gets_him(self):
+        self.held("planning", 300)
+        self.assertEqual(self.launched("qa-kevin"), [])
+        for p in self.w.projects.values():
+            p["mode"] = "classic"
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=960))
+        self.run_for(MODE_WAIT_MAX + 60)
+        self.assertEqual(len(self.launched("qa-kevin")), 1)
+
+    def test_a_failed_mode_read_waits_longer_each_time(self):
+        reads = []
+
+        def broken(pid):
+            reads.append(pid)
+            raise HubError("down", 503)
+        self.hub.board = broken
+        for now in range(0, 86400, 60):
+            self.assertFalse(self.L._is_managed({"id": "j", "project_id": "p"}, now))
+        self.assertGreater(len(reads), 100)
+        self.assertLessEqual(len(reads), 148)
+
+    def start(self, mode="managed", handoff="# H"):
+        pid = self.w.create_project(self.lane, "Big", ["me/app"], doc="d", doc_version=1)
+        self.w.projects[pid]["mode"] = mode
+        jid = self.approved(project_id=pid, project_role="section", section_key="a")
+        self.w.jobs[jid]["handoff"] = handoff
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=970))
+        self.run_for(5)
+        return self.launcher.launched[0][0]
+
+    def test_before_a_pr_the_builder_is_told_that_it_depends_on_risk_and_never_merges_by_hand(self):
+        cmd = self.start()
+        self.assertIn("QA Kevin: depends on risk", cmd.stdin)
+        self.assertIn("opsctl job done", cmd.stdin)
+        self.assertTrue(set(agents.MERGE_DENY) <= set(cmd.argv))
+
+    def test_a_job_its_handoff_calls_risky_is_told_he_is_required(self):
+        self.assertIn("QA Kevin: required", self.start(handoff="Risky: yes (sends mail)").stdin)
+
+    def test_a_classic_project_job_is_told_as_before(self):
+        self.assertIn("QA Kevin: required", self.start("classic").stdin)
 
 
 class ResumeTest(KevinCase):

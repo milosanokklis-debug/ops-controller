@@ -5,7 +5,7 @@ import re
 
 from opsctl import agents
 from opsctl.hub import HubError, LeaseLost, seconds
-from opsctl.listen.common import AFTER_MERGE_EVERY, AUTO_RESUMES, CI_BACKOFF_MAX, CI_EVERY, CI_HOLD, CI_SETTLE, CMD_BACKOFF, HELPMEE_RECHECK_EVERY, HELPMEE_RECHECK_SECS, HOLD_MAX, INFRA_EVERY, MERGE_HOLD_MAX, MERGE_REFUSED, MERGE_SETTLE, _active, _open_questions, _utc
+from opsctl.listen.common import AFTER_MERGE_EVERY, AUTO_RESUMES, CI_BACKOFF_MAX, CI_EVERY, CI_HOLD, CI_SETTLE, CMD_BACKOFF, HELPMEE_RECHECK_EVERY, HELPMEE_RECHECK_SECS, HOLD_MAX, INFRA_EVERY, MERGE_HOLD_MAX, MERGE_REFUSED, MERGE_SETTLE, UNREAD_MAX, _active, _open_questions, _utc
 
 DROPS_REFUSED = "every PR of the job was dropped, but the hub refuses to end it: "
 
@@ -27,22 +27,22 @@ class CiWatchMixin:
         prs = agents.job_prs(job, self._repos(job))
         return prs if len(prs) > 1 and not self._job_prs(job, now) else []
 
+    def _reads(self, now):
+        """The listener's gh as `opsctl job` uses it (argv only), each call with the account of the repo it names."""
+        from opsctl import ci
+        return ci.Reads(lambda argv: self.gh(ci.argv_repo(argv), argv), self.gh_rules, now)
+
     def _read_pr(self, jid, pr, now):
         """ci.read() of one PR, or None when gh failed; read at most once per CI_EVERY (merge check and CI watch
         share the read)."""
-        from opsctl import ci
         hit = self.pr_seen.get(pr)
         if hit and now - hit[0] < CI_EVERY:
             return hit[1]
-        rc, out = self.gh(agents.pr_repo(pr), ci.view_argv(pr))
-        st = None
-        if rc != 0:
-            self.log("job %s: cannot read %s (gh rc %s: %s)" % (jid, pr, rc, out))
-        else:
-            try:
-                st = ci.read(json.loads(out))
-            except ValueError as e:  # json's errors are ValueErrors too
-                self.log("job %s: %s unreadable: %s" % (jid, pr, e))
+        try:
+            st = self._reads(now).pr(pr)
+        except ValueError as e:
+            st = None
+            self.log("job %s: cannot read %s: %s" % (jid, pr, e))
         self.pr_seen[pr] = (now, st)
         return st
 
@@ -138,7 +138,7 @@ class CiWatchMixin:
         seen = self._branch_prs(jid, job, now)
         if not seen or not all(m for _, m, _, _ in seen):
             return False
-        if self._gate_holds(jid, job, [(u, h) for u, _, _, h in seen]):
+        if self._gate_holds(jid, job, now, [(u, h) for u, _, _, h in seen]):
             return False
         if self._after_merge_open(jid, job, now) != []:
             return False
@@ -178,7 +178,7 @@ class CiWatchMixin:
             return
         s.pop("merge_unread", None)
         if seen and all(m for _, m, _, _ in seen) and self._after_merge_open(jid, job, now) != [] \
-                and not self._gate_holds(jid, job, [(u, h) for u, _, _, h in seen]):
+                and not self._gate_holds(jid, job, now, [(u, h) for u, _, _, h in seen]):
             if not self._job_prs(job, now):
                 urls = [u for u, _, _, _ in seen]
                 found = {"pr_urls": urls} if len(urls) > 1 else {"pr_url": urls[0]}
@@ -210,20 +210,25 @@ class CiWatchMixin:
         waited = now - (entry.get("queued_at") or 0)
         return waited < MERGE_HOLD_MAX or (waited < HOLD_MAX and self._update_active())
 
-    def _gate_holds(self, jid, job, heads):
+    def _gate_holds(self, jid, job, now, heads):
         """A critical job whose merged PRs [(url, head)] lack review and verdict PASS at their head, or a QA Kevin job
-        (qa.required) whose merged PRs lack his PASS there, is not completed; the owner gets one HELPMEE. True when
-        the gate holds."""
-        from opsctl import gate, qa
-        critical, qa_on = gate.mode(job) == "critical", self._qa_on(job)
+        (qa.why) whose merged PRs lack his PASS there, is not completed; the owner gets one HELPMEE. When the
+        only reason is a file list gh failed to read (read again at the next check), only after UNREAD_MAX. True when the
+        gate holds."""
+        from opsctl import gate, qa, risk
+        critical, qa_on = gate.mode(job) == "critical", self._qa_why(job, now, dict(heads))
         why = [w for pr, head in heads for w in (gate.check(job, pr, head, None) if critical else None,
                                                  qa.check(job, pr, head, None) if qa_on else None) if w]
         if not why:
             return False
         key = "gate:%s" % jid
         if not self.tries.get(key):
+            if qa_on == risk.UNREAD and now - self.tries.setdefault("unread:%s" % jid, now) < UNREAD_MAX:
+                self.log("job %s: merged, waits: %s" % (jid, qa_on))
+                return True
             missing = " and ".join(n for n, on in (("a passing critical gate", critical), ("QA Kevin's PASS", qa_on))
                                    if on)
+            why += ["he is required: %s" % qa_on] if qa_on and qa_on != qa.BY_LANE else []
             reason = "job merged without %s, not marked done: %s" % (missing, "; ".join(why))
             if self._ask_owner(jid, job, reason[:2000]):
                 self.tries[key] = 1
@@ -248,11 +253,8 @@ class CiWatchMixin:
         prs = self._job_prs(j, now)
         if not prs or (j.get("after_merge") and all((self._read_pr(jid, pr, now) or {}).get("merged") for pr in prs)):
             return
-
-        def gh(argv):
-            return self.gh(next((agents.pr_repo(a) for a in argv if agents.PR_URL.fullmatch(str(a))), None), argv)
-        held = jobcli._merge_prs(j, jid, prs, gh, self.env, self.hub, gated=gate.mode(j) == "critical",
-                                 qa_gated=self._qa_on(j))
+        held = jobcli._merge_prs(j, jid, prs, self._reads(now), self.env, self.hub, gated=gate.mode(j) == "critical",
+                                 qa_why=lambda heads: self._qa_why(j, now, heads))
         if held:
             if any(h.startswith(("infra: ", "proof: ")) for h in held):
                 self.plan_next[jid], self.infra_rev[jid] = now + INFRA_EVERY, rev
@@ -301,12 +303,13 @@ class CiWatchMixin:
                                        "it, %sor fail the job on the website)"
                                   % (pr, "drop it with `opsctl job pr-drop`, " if len(prs) > 1 else ""))
             return False
-        if self._gate_holds(jid, j, [(pr, st["head"]) for pr, st in seen]):
+        if self._gate_holds(jid, j, now, [(pr, st["head"]) for pr, st in seen]):
             return False
         merged = [(pr, st["merged_at"]) for pr, st in seen]
         if dropped or len(self._repos(j)) > 1:
             extra = self._unreported(jid, j, prs, now)
-            if extra is None or self._gate_holds(jid, j, [(pr, head) for pr, _, head in extra]):
+            if extra is None or self._gate_holds(jid, j, now, [(pr, st["head"]) for pr, st in seen]
+                                                     + [(pr, head) for pr, _, head in extra]):
                 return False
             merged += [(pr, at) for pr, at, _ in extra]
         if merged and jid in self.slots and self._after_merge_open(jid, j, now) != []:
@@ -560,6 +563,8 @@ class CiWatchMixin:
         if st["cross"] or st["branch"] != branch or not st["head"]:
             return False  # merged, closed, from a fork or not the job's branch: not ours to touch
         rec = self.ci.setdefault(pr, {"job_id": jid, "attempts": 0})
+        if self._start_ci(jid, pr, st, rec, now):
+            return True
         if st["status"] == "pending":
             return False
         names = ", ".join(agents._one(f["name"], 100) for f in st["failing"])[:300]  # one line each (hub notes)
@@ -602,6 +607,24 @@ class CiWatchMixin:
             return False
         self._ci_note(jid, "CI: %s %s; Devops is asked to fix it on %s or hand it back to the Builder "
                            "(%s)" % (pr, what, branch, n))
+        return True
+
+    def _start_ci(self, jid, pr, st, rec, now):
+        """A parked job's draft without a run at its head, in a repo whose CI waits for a ready PR, is marked ready, once
+        per head: nobody else would start its CI. Never with auto-merge armed. True when it was."""
+        if not st["draft"] or st["ran"] or st["auto_merge"] or st["status"] not in ("pending", "green") \
+                or rec.get("readied") == st["head"]:
+            return False
+        repo = agents.pr_repo(pr)
+        if not self._reads(now).waits_for_ready(repo, st["base"]):
+            return False
+        rc, said = self.gh(repo, ["pr", "ready", pr])
+        if rc != 0:
+            self.log("job %s: cannot mark %s ready (gh rc %s: %s)" % (jid, pr, rc, said))
+            return False
+        rec["readied"] = st["head"]
+        self.pr_seen.pop(pr, None)
+        self._ci_note(jid, "CI: %s was a draft without a run at its head: marked ready, CI starts" % pr)
         return True
 
     def _ci_flag(self, jid, reason):

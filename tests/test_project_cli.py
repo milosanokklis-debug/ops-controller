@@ -398,6 +398,8 @@ class ProjectCli(unittest.TestCase):
                 return 0, json.dumps({"state": "MERGED" if merged else "OPEN", "mergedAt": "2026-12-19T00:00:00Z" if merged else None,
                                       "headRefOid": self.SHA, "statusCheckRollup": [
                                           {"name": "test", "status": "COMPLETED", "conclusion": "SUCCESS", "detailsUrl": "u"}]})
+            if argv[0] == "api":
+                return 0, "[]"
             if argv[:2] == ["repo", "view"]:
                 return 0, "main\n"
             if argv[:2] == ["run", "list"]:
@@ -425,6 +427,17 @@ class ProjectCli(unittest.TestCase):
         rc, out = self.run_gh(self.fake_gh(), "verify")
         self.assertEqual(rc, 3, out)
         self.assertIn("QA Kevin", out)
+
+    def test_verify_of_a_managed_project_needs_his_pass_only_for_a_risky_pr(self):
+        self.w.projects[self.pid].update(drive="auto", mode="managed")
+        jid = self.done_section("https://github.com/o/main/pull/1")
+        self.w.progress = [p for p in self.w.progress if p["job_id"] != jid]
+        for path, rc in (("docs/a.md", 0), ("migrations/0044_x.sql", 3)):
+            with self.subTest(path=path):
+                rest = self.fake_gh()
+                gh = lambda argv: (0, json.dumps([path, None])) if "/files" in argv[1] else rest(argv)
+                got, out = self.run_gh(gh, "verify")
+                self.assertEqual(got, rc, out)
 
     def test_verify_is_red_while_a_fast_fix_is_open(self):
         self.w.projects[self.pid].update(drive="auto", state="active")

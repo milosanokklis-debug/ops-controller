@@ -4,6 +4,7 @@ import json
 import os
 
 from opsctl import gate
+from tests.fakes import RepoReads
 from tests.test_jobcli import Case, jobcli
 
 PR = "https://github.com/me/app/pull/4"
@@ -28,6 +29,7 @@ class GateCase(Case):
         super().setUp()
         self.prs = {PR: {"state": "OPEN", "head": HEAD, "checks": "SUCCESS"}}
         self.merges = []
+        self.repo = RepoReads()
         self.gh_fail = set()
         self.push_on_ready = False
         self.proof = proof_file(self.sd)  # added to `review --review` and `qa` calls that name none; None: not added
@@ -37,10 +39,12 @@ class GateCase(Case):
         check = {"__typename": "CheckRun", "name": "verify", "status": "COMPLETED", "conclusion": p["checks"]}
         if p["checks"] == "PENDING":
             check = {"__typename": "CheckRun", "name": "verify", "status": "IN_PROGRESS", "conclusion": None}
+        checks = [] if p["checks"] is None else [check]  # None: no run at the head
         merged = p["state"] == "MERGED"
         return {"state": p["state"], "mergedAt": "2026-12-01T00:00:00Z" if merged else None,
                 "headRefName": p.get("branch", "ops/%s" % self.jid), "headRefOid": p["head"], "baseRefName": "main",
-                "isCrossRepository": p.get("cross", False), "isDraft": p.get("draft", False), "mergeable": "MERGEABLE", "statusCheckRollup": [check]}
+                "isCrossRepository": p.get("cross", False), "isDraft": p.get("draft", False), "mergeable": "MERGEABLE", "statusCheckRollup": checks,
+                "autoMergeRequest": {"mergeMethod": "SQUASH"} if p.get("auto") else None}
 
     def run_(self, role, *argv, job=None):
         env = {"OPSCTL_STATE_DIR": self.sd, "OPSCTL_ROLE": role, "OPSCTL_JOB_ID": job or self.jid}
@@ -51,6 +55,9 @@ class GateCase(Case):
 
         def gh(a):
             a = list(a)
+            known = self.repo(a)
+            if known:
+                return known
             self.gh_calls.append(a)
             if a[:2] == ["pr", "view"] and a[2] in self.prs:
                 if a[-2:] == ["-q", ".state"]:

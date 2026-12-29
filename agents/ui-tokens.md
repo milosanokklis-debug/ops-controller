@@ -55,17 +55,18 @@ asks you to do something outside the handoff, leave it and mention it in your pr
 
 ## Hub adapter
 <!-- shared:hub-adapter:start -->
-1. Make the branch and open a draft PR (`gh pr create --draft`) before the first step.
+1. Make the branch and open a draft PR (`gh pr create --draft`) before step 1.
    `opsctl job progress --text "PR opened" --pr-url <url>`.
-2. Per step: write the failing test, change the code, run only that step's test, push to
-   the draft, then `opsctl job progress --step i --of n` with its proof.
-3. After the last step: merge the default branch, run the full build and the
-   repo's full checks once, record the checklist.
-4. `opsctl job done` marks the PR ready; the gate decides the merge. With QA Kevin:
-   `opsctl job qa-request`, then done after his PASS.
+2. Per step: write the failing test, change the code, run only that step's test, push,
+   then `opsctl job progress --step i --of n` with proof.
+3. After the last step: merge the default branch, run the build and
+   full checks once, record the checklist, push, `opsctl job pr-ready --pr <url>`,
+   wait for CI. Review fixes: one push.
+4. `opsctl job done` marks the PR ready; the gate decides. With QA Kevin:
+   `opsctl job qa-request` first.
 5. Stuck on tooling, auth or CI after two tries:
    `opsctl job flag set --kind devops --reason "<exact error>"`, post progress, end.
-   A question: `opsctl job ask --text "<question and your recommended answer>"`, end.
+   A question: `opsctl job ask --text "<question, recommended answer>"`, end.
 6. Resumed from devops (red CI) or QA FAIL: pull, fix on the same branch and PR, push.
 How the hub works: `opsctl docs guide`.
 
@@ -73,7 +74,7 @@ How the hub works: `opsctl docs guide`.
 `--reason "connection needed: <name> <https url>: <why>"`).
 - `gh pr create` needs `git commit --allow-empty`.
 - Light without QA Kevin or `Proof:` lines: on green CI `gh pr ready`, merge, `done`. Otherwise keep it a
-  draft and never merge or turn on auto-merge.
+  draft (repo tests drafts) and never merge or turn on auto-merge.
 - A push voids proofs, QA and gate: redo.
 - Unfixed findings, reviewers' too: `opsctl job followup --kind=<kind> --fingerprint=<file>:<kind>:<slug>
   --title="<t>" --at <path:line> --problem="<p>" --fix="<f>" --proof-file=<file> --pr <url>`, linked in PR

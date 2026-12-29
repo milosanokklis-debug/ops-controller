@@ -24,7 +24,7 @@ def view(head, checks=None, **kw):
 
 class FastFixCase(ManagedProject, PmCase):
     def setUp(self):
-        self.views, self.gh_calls = {}, []
+        self.views, self.gh_calls, self.rules = {}, [], []
         super().setUp()
         self.job = self.w.create_job("personal", "me/app", "Change", "p", state="awaiting_approval", **self.on_board)
         self.fid = None
@@ -42,6 +42,8 @@ class FastFixCase(ManagedProject, PmCase):
             if argv[argv.index("--match-head-commit") + 1] != v["headRefOid"]:
                 return 1, "head moved"
             v.update(state="MERGED", mergedAt="2026-12-28T10:00:00Z")
+        if argv[:1] == ["api"] and "/rules/branches/" in " ".join(argv):
+            return (1, "HTTP 502") if self.rules is None else (0, json.dumps(self.rules))
         return 0, ""
 
     def opened(self, checks=None, **kw):
@@ -91,6 +93,27 @@ class MergeTest(FastFixCase):
         self.opened([check("SKIPPED")])
         self.run_for(300)
         self.assertEqual((self.merges(), self.record["state"]), ([], "open"))
+
+    def test_a_required_check_must_succeed_at_the_head(self):
+        self.rules = [{"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "verify"}]}}]
+        lint = dict(check(), name="lint")
+        self.opened([lint])
+        for checks in ([lint], [lint, check("SKIPPED")]):
+            self.views[FAST] = view(A, checks)
+            self.run_for(300)
+            self.assertEqual((self.merges(), self.record["state"]), ([], "open"), checks)
+        self.views[FAST] = view(A, [lint, check()])
+        self.run_for(300)
+        self.assertEqual((len(self.merges()), self.record["state"]), (1, "merged"))
+
+    def test_nothing_is_merged_while_the_required_checks_cannot_be_read(self):
+        self.rules = None
+        self.opened()
+        self.run_for(300)
+        self.assertEqual((self.merges(), self.record["state"]), ([], "open"))
+        self.rules = []
+        self.run_for(900)
+        self.assertEqual(self.record["state"], "merged")
 
     def test_the_hub_is_asked_again_right_before_a_merge(self):
         self.opened([check(None, "IN_PROGRESS")])

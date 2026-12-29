@@ -284,6 +284,13 @@ builder: the PR is open (one --pr per repo changed); with --review, --verdict an
 - `--sha SHA`: the PR head both checked (one per --pr, same order)
 - `--proof-file PROOF_FILE`: a JSON list of 1 to 10 proof items (cmd: command, exit, excerpt; ref: path:line, excerpt; metric: name, before, after; link: url), at most 4000 characters (required with --review: the checks the reviewers and the verifier ran)
 
+### `opsctl job pr-ready`
+
+builder: the checks pass locally and the branch is pushed; mark the job's PR ready so that CI starts. In a repo whose CI runs on drafts it stays a draft
+
+- `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
+- `--pr PR` (required)
+
 ### `opsctl job qa-request`
 
 builder, QA Kevin required: CI is green (and the critical gate recorded) at each PR's head; QA Kevin reviews it next. End your turn after it

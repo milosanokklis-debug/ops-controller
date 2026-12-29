@@ -764,10 +764,17 @@ def _answers(questions, lane=None, env=None):
 
 QA_STAGE = ("## QA Kevin (required for this job)\nEvery PR of this job needs QA Kevin's PASS at its head before it "
             "merges: follow the QA Kevin section of your system prompt.")
+ON_RISK = "depends on risk"  # a `qa` value: a job of an AI-managed project, whose changed files decide
+QA_ON_RISK = ("%s: only a risky PR needs his PASS. Treat your PRs as QA Kevin PRs until `opsctl job done` decides: it merges "
+              "a harmless one, or names why he is needed; then ask with `opsctl job qa-request`." % ON_RISK)
 
 
 def _names_qa(job, qa):
     return qa and agent_name("builder", job) != "local-builder"
+
+
+def _qa_stage(qa):
+    return "## QA Kevin (%s" % QA_ON_RISK.replace(":", ")\n", 1) if qa == ON_RISK else QA_STAGE
 
 
 def _build_mode(job, qa=False):
@@ -777,7 +784,7 @@ def _build_mode(job, qa=False):
                 "your system prompt.")
     else:
         text = "## Build mode: light\nFollow the kit-code:dev-loop light branch."
-    return _join(text, QA_STAGE if _names_qa(job, qa) else "").rstrip("\n")
+    return _join(text, _qa_stage(qa) if _names_qa(job, qa) else "").rstrip("\n")
 
 
 def _join(*parts):
@@ -842,7 +849,8 @@ def _not_met(n):
 
 
 def _table_facts(job, qa):
-    return "Build mode: %s\nQA Kevin: %s" % (gate.mode(job), "required" if _names_qa(job, qa) else "not required")
+    return "Build mode: %s\nQA Kevin: %s" % (gate.mode(job), "not required" if not _names_qa(job, qa) else
+                                               QA_ON_RISK if qa == ON_RISK else "required")
 
 
 def _table_prompt(role, entry, job, answers, extra, env, qa):
@@ -1032,7 +1040,8 @@ def resume_prompt(role, job, answered=(), extra=None, qa=False, env=None, manage
                  _table_facts(job, qa) if entry else
                  "Mode: %s (follow its gate, see your system prompt)%s" % (
                      mode if mode in MODES else "light",
-                     "; QA Kevin required (follow the QA Kevin section)" if _names_qa(job, qa) else "")
+                     "" if not _names_qa(job, qa) else "; QA Kevin %s" % QA_ON_RISK if qa == ON_RISK else
+                     "; QA Kevin required (follow the QA Kevin section)")
                  if role == "builder" else "",
                  _answers(answered, (job or {}).get("lane"), env), extra or "",
                  "Carry on from where you stopped.")

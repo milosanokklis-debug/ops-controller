@@ -1,6 +1,16 @@
 # Changelog
 
 ## Unreleased
+- CI runs once a PR is ready, and again only after a new push. `opsctl job pr-ready` marks a finished PR ready in a repo
+  whose `greenlight.yml` waits for that; a critical or QA Kevin PR may then be ready before its gate, never with
+  auto-merge armed. A PR is green only when every required check succeeded on its last commit: a missing, skipped or
+  outdated `verify` never counts. Repos that test drafts work as before (job 175f4879).
+- In an AI-managed project QA Kevin reviews only risky PRs, in every lane, also where `qa_kevin` is off: critical jobs, a
+  handoff line `Risky: yes (<why>)`, and PRs that change sign-in, secrets, data, migrations, money or CI files.
+  `opsctl job done` names the reason, and merges the harmless ones. Other jobs keep today's rule (job 175f4879).
+- The Taskmaster checks an AI-managed project once, when all its sections are finished: the project's goal, across the PRs
+  of all its finished jobs. Other jobs are still checked one by one. Needs hub v3.116; with an older hub each job of the
+  project is checked as before (job 175f4879).
 - In an AI-managed project Devops can unblock work with a fast fix: `opsctl job fast-fix open` opens a small PR (at most 5
   files and 50 changed lines, no migration, secret, sign-in or CI file) that the listener merges as soon as CI is green. A
   second PR then makes it permanent (`fast-fix permanent`, or a job's PR with `opsctl pm fast-fix-link`), or a revert PR

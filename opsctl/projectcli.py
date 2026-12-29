@@ -10,7 +10,7 @@ import sys
 from opsctl import ci, config, direction, limits, proof, qa, rescap, rules, searchcap
 from opsctl.hub import HubError
 from opsctl.jobcli import (NOT_ACHIEVED, PROOF_HELP, _ID, Refused, _Parser, _claim_items, _estimate, _gh,
-                           _old_hub_field, _qa_required, estimate_args)
+                           _old_hub_field, _qa_why, estimate_args)
 
 READ = {"show", "doc"}
 CLAIM_PROOF_HELP = "required when the text claims (works, fixed, passes...); stored with the change: " + PROOF_HELP
@@ -106,7 +106,7 @@ def main(argv, env=None, hub=None, out=None, gh=None):
     env = os.environ if env is None else env
     out = out or sys.stdout
     try:
-        return _run(argv, env, hub, out, gh or _gh)
+        return _run(argv, env, hub, out, ci.Reads(gh or _gh))
     except Refused as e:
         out.write("opsctl project: refused: %s\n" % e)
         return 2
@@ -424,25 +424,22 @@ def _gh_json(gh, argv):
 
 
 def pr_state(gh, pr):
-    """(ci.read of the PR, None), or (None, why it cannot be read)."""
-    view, err = _gh_json(gh, ci.view_argv(pr))
-    if err:
-        return None, err
+    """(ci.read of the PR with gh, a ci.Reads, None), or (None, why it cannot be read)."""
     try:
-        return ci.read(view), None
+        return gh.pr(pr), None
     except ValueError as e:
         return None, "%s: %s" % (pr, e)
 
 
-def _pr_item(gh, job, pr, env):
+def _pr_item(job, pr, st, err, need_qa):
+    """st, err: of pr_state."""
     item = {"job": job["id"], "pr": pr, "ok": False}
-    st, err = pr_state(gh, pr)
     if err:
         item["why"] = err
         return item
     item.update(merged=st["merged"], ci=st["status"], head=st["head"])
     why = [w for w in ("" if st["merged"] else "not merged", "" if st["status"] == "green" else "CI " + st["status"],
-                       qa.check(job, pr, st["head"], None) if _qa_required(job, env) else None) if w]
+                       qa.check(job, pr, st["head"], None) if need_qa else None) if w]
     item.update(ok=not why, why="; ".join(why))
     return item
 
@@ -472,7 +469,7 @@ def _repo_item(gh, repo):
 
 def verify(hub, p, env, gh):
     """{ok, prs, repos}: every PR of the project's done section and change jobs merged, CI green and QA Kevin's PASS
-    at its merged head where qa.required says so; each project repo's latest default-branch CI run a success. A fast fix
+    at its merged head where qa.why says so; each project repo's latest default-branch CI run a success. A fast fix
     that is not permanent or undone yet is red, listed as fast_fixes."""
     prs, repos = [], list(p.get("repos") or [])
     for s in p.get("sections") or []:
@@ -483,8 +480,10 @@ def verify(hub, p, env, gh):
         if j.get("project_role") not in ("section", "change") or j.get("state") != "done":
             continue
         job = hub.job(j["id"])
-        for pr in job.get("pr_urls") or ([job["pr_url"]] if job.get("pr_url") else []):
-            prs.append(_pr_item(gh, job, pr, env))
+        urls = job.get("pr_urls") or ([job["pr_url"]] if job.get("pr_url") else [])
+        states = {pr: pr_state(gh, pr) for pr in urls}
+        need_qa = _qa_why(job, env, p.get("mode") == "managed", gh, {pr: st and st["head"] for pr, (st, _) in states.items()})
+        prs += [_pr_item(job, pr, st, err, need_qa) for pr, (st, err) in states.items()]
     items = prs + [_repo_item(gh, r) for r in repos]
     fast = [{k: f.get(k) for k in ("id", "state", "fast_pr", "permanent_pr", "undo_pr")} for f in p.get("fast_fixes") or []
             if f["state"] in ("open", "merged")]

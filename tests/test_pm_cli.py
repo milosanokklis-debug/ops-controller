@@ -51,6 +51,8 @@ class PmCase(unittest.TestCase):
                                  **{"board_id": board, "drive": "auto", "state": "building", **kw})
 
     def gh(self, argv):
+        if argv[0] == "api":
+            return 0, "[]"
         self.gh_calls.append(argv)
         return 0, json.dumps({"state": "OPEN", "mergedAt": None, "headRefOid": "abc", "statusCheckRollup": [
             {"__typename": "CheckRun", "name": "verify", "status": "COMPLETED", "conclusion": "FAILURE",

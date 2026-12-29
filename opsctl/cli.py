@@ -182,6 +182,7 @@ def taskmaster_cmd(args, out, hub, gh, env, state_dir, lane, owner=None, **where
         job = hub.job(args.job)
         if job is None:
             raise HubError("no such job in lane %s: %s" % (lane, args.job))
+        prs, project = checks.scope(hub, job, lambda j: claude.job_repos(j, owner))
         try:
             current = hub.job_check(args.job)["current"]
         except HubError as e:
@@ -193,12 +194,11 @@ def taskmaster_cmd(args, out, hub, gh, env, state_dir, lane, owner=None, **where
         out.write("opsctl taskmaster: %s\n" % e)
         return 1
     now = time.time()
-    f = checks.facts(agents.job_prs(job, claude.job_repos(job, owner)), gh, env, state_dir, lane, repo=job.get("repo"),
-                     **where)
+    f = checks.facts(prs, gh, env, state_dir, lane, repo=job.get("repo"), **where)
     act, why = checks.decide(f, current["queued_at"] if current else now, now)
     out.write("%s: %s\n\n%s" % ({"release": "would wait", "settle": "would settle as cannot_verify",
                                 "run": "would start the Taskmaster"}[act], why,
-                               agents.prompt("taskmaster", job, extra=checks.text(f))))
+                               agents.prompt("taskmaster", job, extra=checks.text(f, project))))
     return 0
 
 

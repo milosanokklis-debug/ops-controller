@@ -303,13 +303,16 @@ class ManagedDevopsTest(DevopsRun, ManagedProject, PmCase):
 
     def test_an_unreadable_mode_starts_nothing_and_is_asked_again(self):
         jid = self.waiting()
-        read, down = self.L.hub.get_project, [True]
+        down = [True]
 
-        def get_project(pid):
-            if down[0]:
-                raise HubError("down", 503)
-            return read(pid)
-        self.L.hub.get_project = get_project
+        def breaks(read):
+            def broken(*args, **kw):
+                if down[0]:
+                    raise HubError("down", 503)
+                return read(*args, **kw)
+            return broken
+        for name in ("get_project", "board", "list_projects"):  # each brings the mode
+            setattr(self.L.hub, name, breaks(getattr(self.L.hub, name)))
         self.w._set_flag(jid, "devops", self.flag, "device:d1")
         self.run_for(200)
         self.assertEqual(self.roles(), [])

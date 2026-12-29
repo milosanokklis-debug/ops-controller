@@ -15,7 +15,7 @@ import sys
 import time
 from typing import NamedTuple
 
-from opsctl import config, fastfix, state
+from opsctl import ci, config, fastfix, state
 from opsctl.agents import board_id, is_plan, job_prs
 from opsctl.claude import RepoError, parse_repo
 from opsctl.hub import HubError, seconds
@@ -116,7 +116,7 @@ def main(argv, env=None, hub=None, out=None, gh=None):
     env = os.environ if env is None else env
     out = out or sys.stdout
     try:
-        return _run(argv, env, hub, out, gh or _gh)
+        return _run(argv, env, hub, out, ci.Reads(gh or _gh))
     except Refused as e:
         out.write("opsctl pm: refused: %s\n" % e)
         return 2

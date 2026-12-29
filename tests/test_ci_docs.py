@@ -1,7 +1,10 @@
 """The agents and the docs know the CI path: Devops fixes red CI on the PR branch or hands it back, the Builder fixes a
 hand-back on its existing branch, and docs/design.md describes the watch, its back-off and its ci_fix_attempts setting."""
 import os
+import re
 import unittest
+
+from tests.test_agent_shared_sections import AGENTS
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -49,6 +52,43 @@ class DocsTest(unittest.TestCase):
     def test_AC_4_2_readme_lists_the_setting(self):
         self.assertIn("ci_fix_attempts", text("README.md"))
         self.assertNotIn("before a HELPMEE", text("README.md"))
+
+
+SYNCED = [("docs", "hub", "builder.md")] + [("agents", n) for n in AGENTS]
+STAYS_DRAFT = re.compile(r"(?i)\b(stays?|keep it|kept|remains?) a draft\b")
+
+
+class ReadyPrTest(unittest.TestCase):
+    """CI runs on a ready PR: the Builder marks it ready before it waits for CI."""
+
+    def test_175f4879_pr_ready_comes_after_the_checks_and_before_the_ci_wait(self):
+        for parts in [("agents", "shared", "hub-builder.md")] + SYNCED:
+            with self.subTest(parts[-1]):
+                t = " ".join(text(*parts).split())
+                loop = t[t.index("Make the branch and open a draft PR"):]
+                order = [loop.index(w) for w in ("full checks once", "push, `opsctl job pr-ready --pr <url>`",
+                                                 "wait for CI", "`opsctl job qa-request`")]
+                self.assertEqual(order, sorted(order))
+                self.assertIn("Review fixes: one push", loop)
+
+    def test_175f4879_no_text_keeps_a_gated_pr_a_draft_without_the_exception(self):
+        for parts in SYNCED + [("agents", "shared", "hub-builder.md"), ("docs", "hub", "guide.md"),
+                               ("docs", "design.md")]:
+            t = " ".join(text(*parts).split())
+            for m in STAYS_DRAFT.finditer(t):
+                with self.subTest(parts[-1], at=t[m.start() - 60:m.end() + 60]):
+                    self.assertRegex(t[max(0, m.start() - 200):m.end() + 200], r"tests drafts|CI runs on drafts")
+
+    def test_175f4879_the_builder_page_marks_ready_before_it_watches_ci(self):
+        t = text("docs", "hub", "builder.md").split("## Finish", 1)[1].split("\n## ", 1)[0]
+        self.assertLess(t.index("opsctl job pr-ready"), t.index("gh pr checks"))
+
+    def test_175f4879_guide_and_design_say_when_ci_runs(self):
+        for parts in (("docs", "hub", "guide.md"), ("docs", "design.md")):
+            t = text(*parts)
+            self.assertIn("ready_for_review", t, parts[-1])
+            self.assertIn("opsctl job pr-ready", t, parts[-1])
+            self.assertIn("--disable-auto" if parts[-1] == "design.md" else "auto-merge", t, parts[-1])
 
 
 if __name__ == "__main__":

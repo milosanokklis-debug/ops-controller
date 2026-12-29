@@ -987,6 +987,9 @@ class DeviceHub:
             out["log"] = [copy.deepcopy(e) for e in reversed(self.w.board_entries) if e["board_id"] == bid and not e["reply_to"]][:20]
         return out
 
+    def project_mode(self, pid):
+        return self.board(pid)["board"]["mode"]
+
     def log_board(self, bid, text, job_id=None):
         self._log("log_board", bid)
         self._board_routes()
@@ -1084,7 +1087,7 @@ class DeviceHub:
 
     def list_projects(self, lane=None, state=None):
         self._log("list_projects", state)
-        return [{k: p[k] for k in ("id", "lane", "title", "state", "drive", "doc_version")}
+        return [{k: p[k] for k in ("id", "lane", "title", "state", "drive", "doc_version", "mode") if k in p}
                 for p in self.w.projects.values() if p["lane"] == self.lane and (state is None or p["state"] == state)]
 
     def put_project_doc(self, pid, doc, base_version, note=None):

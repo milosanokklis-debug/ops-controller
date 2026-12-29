@@ -14,7 +14,7 @@ API: `opsctl docs api` (ops-hub's `docs/api.md`; it says so when that is not ava
 - Builder: builds the approved handoff test first and opens the PR. A local-builder works on the PC with no PR.
 - Verifier: in critical mode, an independent check of the branch at the PR head.
 - QA Kevin: the final reviewer of a PR, when the job requires him.
-- Taskmaster: tests a finished job on the version that runs; problems become fix jobs, owner steps become to-dos.
+- Taskmaster: tests a finished job (a managed project once, at its end) on the version that runs; problems become fix jobs, owner steps become to-dos.
 - Devops: fixes stalled sessions, tooling, auth and red CI; in an AI-managed project with fast fixes (`opsctl docs devops`).
 - Auditors: check agents and hub code, file findings and start fix jobs.
 - Project manager (PM, `opsctl docs pm`): one per AI-managed project and standing board (jobs without a project); gets
@@ -72,15 +72,15 @@ Builder ends its turn and the listener resumes it. Still old after the pass: a d
 
 ## Pull request and merge
 
-1. The Builder opens a draft PR before its first step and pushes to it after each one. With a gate it stays a draft.
-2. CI must be green. Red CI sets the `devops` flag; Devops fixes it or hands it back to the Builder.
+1. The Builder pushes each step to a draft PR. Once its full checks pass, `opsctl job pr-ready` starts CI, which then runs
+   only on a new push (`greenlight.yml` lists `ready_for_review`). Where CI runs on drafts, a gated PR stays a draft.
+2. Every required check must pass on the last commit. Red CI sets `devops`; Devops fixes it or hands it back.
 3. Light, no QA Kevin, no proofs: the Builder marks the PR ready and merges, then `opsctl job done` checks it.
-4. Otherwise `opsctl job done` merges, pinned to the head, only when every gate the job has passes there: review and
-   verdict PASS (critical), QA Kevin's PASS, the step proofs, and a work-lane job's infra limits. A later push needs
-   them again.
+4. Otherwise auto-merge stays off and `opsctl job done` merges once every gate passes at the head: review and verdict PASS
+   (critical), QA Kevin's PASS, the step proofs, a work-lane job's infra limits. A later push needs them again.
 
-QA Kevin is required for every PR job on the work and hub lanes, and on the personal lane when the `qa_kevin`
-setting is on. The Builder asks with `opsctl job qa-request`. On FAIL it is resumed to fix; on PASS, to run `done`.
+QA Kevin is required for every PR job on the work and hub lanes, and on the personal lane when `qa_kevin` is on; in an
+AI-managed project only for a risky PR, on every lane (`done` says why). Ask with `qa-request`; FAIL: fix, PASS: `done`.
 
 ## Questions
 

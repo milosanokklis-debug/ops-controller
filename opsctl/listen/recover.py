@@ -52,7 +52,7 @@ class RecoverMixin:
         if len(agents.job_prs(j, self._repos(j))) < 2:
             return False
         if (not self._parked(j) if jid in self.slots else self._someone_on_it(jid, j)) or _active(j, "usage") \
-                or _open_questions(j) or (self._qa_on(j) and qa.pending(j)):
+                or _open_questions(j) or (qa.pending(j) and self._qa_why(j, now)):
             return False
         prs = [(pr, self._read_pr(jid, pr, now)) for pr in self._job_prs(j, now)]
         if any(st is None or (st["auto_merge"] and st["open"]) for _, st in prs):

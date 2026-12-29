@@ -39,7 +39,8 @@ RED = 3
 def parser():
     p = _Parser(prog="opsctl project", description="the project of this agent's own job")
     sub = p.add_subparsers(dest="action", parser_class=_Parser)
-    sub.add_parser("show", help="the project as JSON without the doc: doc_version, sections, jobs, changes")
+    sub.add_parser("show", help="the project as JSON without the doc: doc_version, sections, jobs, changes, "
+                                "usage (cost in USD, runs_without_cost); usage_incomplete: the real totals are higher")
     sub.add_parser("doc", help="print the project doc (markdown); its version is doc_version in `show`")
     d = sub.add_parser("put-doc", help="write the doc on top of the version you read (409 version_conflict if stale)")
     d.add_argument("--file", required=True)

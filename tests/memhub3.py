@@ -92,6 +92,12 @@ class World:
         self.board_entries = []    # v3.109 a board's log and the owner's messages
         self.board_chat = True     # False: a hub before v3.113, the chat, reply and memory routes answer 404
         self.board_memory = []     # v3.113 what the PMs remember
+        self.pm_log_routes = True  # False: a hub before v3.121, the PM log route answers 404
+        self.pm_steps = []         # v3.121 the steps of the PM log as (board, step), each stored once
+        self.pm_states = {}        # board -> its PM's last reported state
+        self.pm_refuses = None     # a HubError every POST of the PM log raises
+        self.pm_reports = []       # every POST of the PM log as (time, board, body), refused ones too
+        self.no_boards = set()     # boards the hub does not know
         self.plan_questions = True  # False: a hub before v3.117, a device answers no owner question of a PLAN job
         self.self_approve = True   # the lane's self-approve setting: a device approves AUTO jobs outside managed projects
 
@@ -1018,6 +1024,35 @@ class DeviceHub:
         e = next(e for e in self.w.board_entries if e["seq"] == seq and e["kind"] == "message")
         e["read_at"] = e["read_at"] or self.w.now
         return copy.deepcopy(e)
+
+    # ---- v3.121 the PM log
+    def report_pm(self, bid, steps, state):
+        self._log("report_pm", bid)
+        self.w.pm_reports.append((self.w.now, bid, copy.deepcopy({"steps": steps, "state": state})))
+        if self.w.pm_refuses:
+            raise self.w.pm_refuses
+        if not self.w.pm_log_routes:
+            _err(404, "not_found", "no such route")
+        if bid in self.w.no_boards:
+            _err(404, "not_found", "no such board")
+        outcomes = {"queued": (None,), "started": (None,), "ended": ("done", "failed", "stopped", "unknown"),
+                    "dropped": ("gone", "returned", "capped", "not_started")}
+        fact = {"event", "kind", "line", "job_id"}
+        if len(steps) > 20 or not (steps or state):
+            _err(422, "bad_body")
+        for s in steps:
+            if not {"step", "event", "kind", "line", "at"} <= set(s) <= fact | {"step", "at", "run_key", "outcome", "started_at"} \
+                    or s.get("outcome") not in outcomes[s["step"]] or len(s["line"]) > 300:
+                _err(422, "bad_body", repr(s))
+            same = (bid, s["event"], s["step"], s.get("run_key") or s["at"])
+            if same not in [(b, x["event"], x["step"], x.get("run_key") or x["at"]) for b, x in self.w.pm_steps]:
+                self.w.pm_steps.append((bid, copy.deepcopy(s)))
+        if state:
+            if set(state) != {"at", "running", "waiting", "runs", "runs_day", "limit", "hold"} \
+                    or set(state["running"] or fact | {"since"}) != fact | {"since"} \
+                    or set(state["waiting"] or ("count", "kind", "line", "since")) != {"count", "kind", "line", "since"}:
+                _err(422, "bad_body", repr(state))
+            self.w.pm_states[bid] = copy.deepcopy(state)
 
     # ---- v3.113 the board's chat and what its PM remembers
     def _chat_board(self, bid, write=True):

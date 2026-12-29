@@ -22,9 +22,10 @@ one repo. A job counts on its repo and every repo in its `related_repos` while i
 dead slot takes no room. A job's branch (job.branch, else ops/<job id>) is held on each of its repos while its slot
 runs, waits or is dead (its worktree stays on it): two jobs on one branch never run at once. The hub picks the
 approved job a claim returns, so a job without room here is held as a "queued" slot: its lease is renewed, nothing
-runs, and it starts (by the hub's priority, 0 to 3 and 2 when it sends none, then the oldest) once its repos have room,
-its branch is free, a build slot is open and usage is not near the limit. Before a held job takes a slot, a more urgent
-approved job that has room is claimed, at most one such claim per poll, also while the held queue is full. Resumes
+runs, and it starts in queue order (common.queue_key: the hub's queue level, one up per full day held here and at most
+to 1, then restarted jobs, then the oldest; an older hub's priority alone) once its repos have room, its branch is
+free, a build slot is open and usage is not near the limit. Before a held job takes a slot, an approved job that goes
+before it and has room is claimed, at most one such claim per poll, also while the held queue is full. Resumes
 follow the same order and go before held jobs. A running job is never stopped for a more urgent one. A restart or
 resume waits for room on its repos too. Qualifiers have their own limit (QUALIFIERS) and never count toward max_builds. A held slot runs nothing, so it takes no build slot: only
 running Builders count toward max_builds (held slots have their own cap of `max_builds`, so claims on a busy repo
@@ -68,7 +69,7 @@ from opsctl.hub import HubError, LeaseLost, quota_line
 from opsctl.listen.common import (  # re-exported: the old module surface
     AUX_MAX, AUX_TRIES, CI_EVERY, MODE_WAIT_MAX, CI_HANDBACK, CI_HOLD, CI_QUIET, CI_SETTLE, CMD_BACKOFF, ESCALATED, GONE, MAIN,
     MERGE_REFUSED, MERGE_SETTLE, QUALIFIERS, RUNNING, UPDATE_POLL, UPDATE_UNIT, PidHandle, _active, _add_dirs, _open_questions, _pid_alive,
-    _sid, _unheld_qualifying, _utc, dry_run, plan, priority, session_exists, update_job_device, update_notice)
+    _sid, _unheld_qualifying, _utc, dry_run, plan, queue_key, session_exists, update_job_device, update_notice)
 from opsctl.listen.audit import AuditMixin
 from opsctl.listen.aux_agents import AuxMixin
 from opsctl.listen.board_pm import BoardPmMixin
@@ -501,7 +502,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
 
     def _claim(self, stage, role, now, agent=None, exclude=(), ahead_of=None):
         """Claim one job and start it, or hold it when it has no room. ahead_of: a held job's id; the claimed job is
-        held too unless it is more urgent. Returns the job, None when the hub had none, False when the claim failed or
+        held too unless it goes before that one. Returns the job, None when the hub had none, False when the claim failed or
         stopped all claims (self.paused)."""
         try:
             job = self.hub.claim_stage(stage, exclude_projects=self._projects_capped(now), agent=agent,
@@ -512,7 +513,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         if not job:
             return None
         jid = str(job.get("id"))
-        yields = ahead_of is not None and priority(job) >= priority(self.jobs.get(ahead_of))
+        yields = ahead_of is not None and queue_key(job) >= self._place(ahead_of, now)
         if jid in self.slots:  # our lease lapsed and the hub handed the job out again: one agent per job
             self._drop(jid, "claimed again after the lease lapsed", now)
         if job.get("lane") not in (None, self.lane):

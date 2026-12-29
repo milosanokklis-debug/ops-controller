@@ -2,7 +2,7 @@
 import os
 
 from opsctl import agents, claude, state
-from opsctl.listen.common import CI_EVERY, _open_questions, plan, priority
+from opsctl.listen.common import CI_EVERY, _open_questions, plan, queue_key
 
 LOCAL = "local-builder"
 
@@ -141,29 +141,35 @@ class SlotsMixin:
         self.log("job %s: held until a build slot, room on its repos (%s) and its branch %s are free"
                  % (jid, ", ".join(self._repos(job)), self._branch(jid, job)))
 
-    def _by_priority(self, jids, since):
-        """Slots in the order they go: the hub's priority now, then the oldest by their slot's `since` time."""
-        return sorted(jids, key=lambda j: (priority(self.jobs.get(j)), self.slots[j].get(since) or 0))
+    def _place(self, jid, now):
+        """queue_key of a job here; a held one is `building` on the hub, so only this device can raise it."""
+        s = self.slots.get(jid) or {}
+        return queue_key(self.jobs.get(jid), now - s["queued_at"] if s.get("state") == "queued" else 0)
+
+    def _in_line(self, jids, since, now):
+        """Slots in the order they go: their place in the queue, then the oldest by their slot's `since` time."""
+        return sorted(jids, key=lambda j: (self._place(j, now), self.slots[j].get(since) or 0))
 
     def _outranked(self, held, now):
-        """A listed approved job is more urgent than this held one, could start now, and may be claimed for it."""
+        """A listed approved job goes before this held one, could start now, and may be claimed for it."""
         if len(self._of("builder", "queued")) > self.max_builds:
             return False
-        return (any(priority(job) < priority(self.jobs.get(held)) and agents.agent_name("builder", job) != LOCAL
+        place = self._place(held, now)
+        return (any(queue_key(job) < place and agents.agent_name("builder", job) != LOCAL
                     and self._repo_room(jid, self._repos(job), self._branch(jid, job))
                     and not (job.get("project_role") in ("plan", "section") and self._projects_capped(now))
                     for jid, job in self._unslotted())
                 and not self._hold_builders(now))
 
     def _start_queued(self, now):
-        """Start held jobs, by priority, then oldest first, whose repos are free, while a build slot is open and usage
-        is ok. A more urgent approved job is claimed first, with at most one claim per poll. Returns that job."""
+        """Start held jobs in queue order whose repos are free, while a build slot is open and usage
+        is ok. An approved job that goes before them is claimed first, with at most one claim per poll. Returns that job."""
         claimed, asked, tried = None, False, set()
         while not self._near_now(now):
             held = [j for j in self._of("builder", "queued") if j not in tried and self._build_room(j)]
             if not held:
                 break
-            jid = self._by_priority(held, "queued_at")[0]
+            jid = self._in_line(held, "queued_at", now)[0]
             busy = self._busy_repos()
             if not asked and len(busy) <= 60 and (self.repo_claim_ok or not busy) and self._outranked(jid, now):
                 asked = True
@@ -184,7 +190,7 @@ class SlotsMixin:
 
     def _resume_waiting(self, now):
         """Builders waiting in `resume` take a free build slot before held and new jobs, not on the next heartbeat."""
-        for jid in self._by_priority(self._of("builder", "resume"), "started_at"):
+        for jid in self._in_line(self._of("builder", "resume"), "started_at", now):
             known = self.jobs.get(jid) or {}
             unread = self._merge_unread(jid, now)
             if unread is not None and now - unread >= CI_EVERY:

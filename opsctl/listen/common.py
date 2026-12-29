@@ -136,6 +136,21 @@ def priority(job):
     return p if type(p) is int and 0 <= p <= 3 else 2
 
 
+RISE_AFTER = 24 * 3600
+
+
+def queue_key(job, held=0):
+    """Where a job goes in line, smallest first: the hub's queue level (v3.120), restarted jobs, the oldest, the id.
+    held: the seconds it waits on this device; each full day raises it a level, at most to 1. A hub that sends no
+    level leaves the order to the priority, and ties to the caller."""
+    job = job or {}
+    level = job.get("queue_priority")
+    if type(level) is not int:
+        return priority(job), True, "", ""
+    return (max(min(level, 1), level - int(held // RISE_AFTER)), not job.get("queue_restarted"),
+            str(job.get("created_at") or ""), str(job.get("id") or ""))
+
+
 def _unheld_qualifying(j):
     return j.get("state") == "qualifying" and not j.get("lease_expires_at") and not j.get("holder")
 

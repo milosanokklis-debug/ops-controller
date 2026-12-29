@@ -174,10 +174,10 @@ class LoginMixin:
             self.log("job %s: HELPMEE for the Claude login not cleared: %s" % (jid, e))
 
     def _resume_signed_in(self, now):
-        """Slots stopped on the Claude login continue their session, by priority, then oldest first, ahead of queued and
+        """Slots stopped on the Claude login continue their session, in queue order, ahead of queued and
         new work. A Builder waits for build room, as after a restart request."""
         due = [j for j, s in self.slots.items() if s.get("state") == "login" and now >= s["resume_at"]]
-        for jid in self._by_priority(due, "login_at"):
+        for jid in self._in_line(due, "login_at", now):
             s = self.slots[jid]
             if not self._resume_held(jid, now) and self._go_on(
                     jid, s, now, "the Claude sign-in", "The Claude login works again; continue exactly where you stopped."):

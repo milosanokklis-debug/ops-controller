@@ -7,7 +7,7 @@ from opsctl import agents, browser_gate, direction, managed, rules
 from opsctl.hub import HubError
 from opsctl.jobcli import NOT_ACHIEVED, QA_TEXT_MAX
 from opsctl.listen.common import (AUX_MAX, AUX_TRIES, CI_HANDBACK, ESCALATED, QA_HANDBACK, QA_PASS, _add_dirs,
-                                  _open_questions, priority, update_job_device)
+                                  _open_questions, update_job_device)
 from opsctl.updater import _read_json
 from opsctl.usage import _num
 
@@ -190,7 +190,7 @@ class AuxMixin:
             names = [n for n in os.listdir(d) if n.endswith(".json") and not n.startswith(".")]
         except OSError:
             return
-        for n in sorted(names, key=lambda n: (priority(self.jobs.get(n[:-len(".json")])),
+        for n in sorted(names, key=lambda n: (self._place(n[:-len(".json")], now),
                                               _request_age(_read_json(os.path.join(d, n))), n)):
             p = os.path.join(d, n)
             rq = _read_json(p)

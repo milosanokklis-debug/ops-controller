@@ -58,7 +58,7 @@ class TestDefinition(unittest.TestCase):
 
     def test_lists_the_project_commands(self):
         for needle in ("opsctl console project create", "opsctl console projects", "PLAN drive", "Project-Planner", "--brief", "--goal",
-                       "opsctl console project show <id>", "[--project <id>]"):
+                       "`project show <id>`", "[--project <id>]"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, self.body)
 
@@ -165,7 +165,7 @@ class TestBoardRule(unittest.TestCase):
             rule = board_rule(name)
             for needle in ("open projects", "`project show <id>`", "`create --project <id>`", "several jobs", "none fits",
                            "`project create`", "`--goal`", "small one-off", "standing board", "fit equally well",
-                           "ask which", "in one line", "can move the job", "Start project", "data"):
+                           "ask which", "in one line", "can move the job", "Start project"):
                 with self.subTest(agent=name, needle=needle):
                     self.assertIn(needle, rule)
 

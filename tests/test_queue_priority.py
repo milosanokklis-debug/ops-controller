@@ -118,6 +118,14 @@ class ResumeOrderTest(PriorityCase):
         self.assertEqual(self.state(self.urgent), "running")
         self.assertNotEqual(self.state(self.old), "running")
 
+    def test_auto_resumes_follow_the_level_the_hub_gives(self):
+        self.w.jobs[self.old].update(priority=3, queue_priority=1, queue_restarted=0, created_at="2026-12-02")
+        self.w.jobs[self.urgent].update(priority=2, queue_priority=2, queue_restarted=0, created_at="2026-12-01")
+        self.poll()
+        self.wait("resume", auto_resumes=1)
+        self.poll()
+        self.assertEqual((self.state(self.old), self.state(self.urgent)), ("running", "resume"))
+
     def test_auto_resumes(self):
         self.wait("resume", auto_resumes=1)
         self.poll()
@@ -322,6 +330,89 @@ class UrgentClaimTest(PriorityCase):
         self.poll()
         self.assertEqual(self.state(new), "running")
         self.assertEqual(self.claims(), [("claim", "approved")])
+
+
+DAY = 24 * 3600
+
+
+class QueueLevelTest(PriorityCase):
+    """A hub of v3.120 sends the queue level (`queue_priority`), the restarted mark and `created_at`."""
+
+    def fields(self, priority, level=None, restarted=0, day=1):
+        return {"priority": priority, "queue_priority": priority if level is None else level,
+                "queue_restarted": restarted, "created_at": "2026-12-%02dT08:00:00.000Z" % day}
+
+    def held_for(self, days, priority, **kw):
+        """A held job that this PC has held for so many days."""
+        jid = self.held(**self.fields(priority, **kw))
+        self.L.slots[jid]["queued_at"] -= days * DAY
+        return jid
+
+    def assert_starts_first(self, first, *others):
+        self.poll()
+        self.assertEqual([self.state(j) for j in (first,) + others], ["running"] + ["queued"] * len(others))
+
+    def test_a_held_p3_passes_a_newer_held_p2_after_two_days(self):
+        new, old = self.held_for(0, 2, day=1), self.held_for(2, 3, day=2)
+        self.assert_starts_first(old, new)
+
+    def test_a_held_p3_stays_behind_a_p2_before_its_first_full_day(self):
+        old, new = self.held_for(0.99, 3, day=1), self.held_for(0, 2, day=2)
+        self.assert_starts_first(new, old)
+
+    def test_the_level_the_hub_gave_counts_with_the_days_held_here(self):
+        new, old = self.held_for(0, 2, day=1), self.held_for(1, 3, level=2, day=2)
+        self.assert_starts_first(old, new)
+
+    def test_a_held_job_never_passes_a_p0_or_an_older_p1(self):
+        for urgent in (0, 1):
+            with self.subTest(urgent=urgent):
+                first, old = self.held_for(0, urgent, day=1), self.held_for(30, 3, day=2)
+                self.assert_starts_first(first, old)
+                self.finish(first)
+                self.finish(old)
+
+    def test_a_restarted_job_goes_first_in_its_level_only(self):
+        older, p1 = self.held_for(0, 2, day=1), self.held_for(0, 1, day=3)
+        restarted = self.held_for(0, 2, restarted=1, day=2)
+        self.assert_starts_first(p1, older, restarted)
+        self.finish(p1)
+        self.assert_starts_first(restarted, older)
+
+    def test_equal_jobs_go_by_the_day_they_were_made_not_the_day_they_were_held(self):
+        newer, older = self.held_for(0.5, 2, day=2), self.held_for(0, 2, day=1)
+        self.assert_starts_first(older, newer)
+
+    def test_an_approved_job_that_rose_is_claimed_before_a_held_p2(self):
+        held, rose = self.held_for(0, 2), self.job(**self.fields(3, level=1, day=2))
+        self.assert_starts_first(rose, held)
+
+    def test_an_approved_restarted_job_is_claimed_before_a_held_one_of_its_level(self):
+        held, restarted = self.held_for(0, 2), self.job(**self.fields(2, restarted=1, day=2))
+        self.assert_starts_first(restarted, held)
+
+    def test_a_job_that_rose_while_held_keeps_the_slot_from_a_newer_approved_p2(self):
+        held, new = self.held_for(2, 3, day=1), self.job(**self.fields(2, day=2))
+        self.hub.calls.clear()
+        self.poll()
+        self.assertEqual((self.state(held), self.w.jobs[new]["state"]), ("running", "approved"))
+        self.assertEqual(self.claims(), [])
+
+    def test_a_running_job_is_never_stopped_for_a_p0(self):
+        run = self.job(**self.fields(3))
+        self.poll()
+        slot = dict(self.L.slots[run])
+        held, waiting = self.held_for(3, 0), self.job(**self.fields(0))
+        for _ in range(5):
+            self.poll()
+        self.assertEqual(self.L.slots[run], slot)
+        self.assertIsNone(self.L.handles[run].poll())
+        self.assertEqual((self.state(held), self.w.jobs[waiting]["state"]), ("queued", "approved"))
+
+    def test_an_older_hub_without_levels_keeps_its_order_however_long_a_job_is_held(self):
+        old, new = self.held(priority=3), self.held(priority=2)
+        self.L.slots[old]["queued_at"] -= 30 * DAY
+        self.assert_starts_first(new, old)
 
 
 if __name__ == "__main__":

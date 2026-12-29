@@ -450,8 +450,11 @@ class DeviceHub:
             return None
         busy = {(j["repo"], j["path"]) for j in self.w.jobs.values() if j["state"] in ("building", "claimed", "running")}
         want = {"qualifying": "qualifying", "approved": "approved", "audit": "approved", None: "ready"}[stage]
-        # v3.103: the lowest priority number, then the oldest; sorted() keeps the creation order of ties
-        for j in sorted(self.w.jobs.values(), key=lambda j: j["priority"] if j.get("priority") in (0, 1, 2, 3) else 2):
+        # v3.103: the lowest priority number, then the oldest; v3.120: the queue level, then restarted jobs, then the
+        # oldest. sorted() keeps the creation order of ties
+        for j in sorted(self.w.jobs.values(), key=lambda j: (
+                j.get("queue_priority", j["priority"] if j.get("priority") in (0, 1, 2, 3) else 2),
+                not j.get("queue_restarted"))):
             if j["lane"] != self.lane or j["state"] != want:
                 continue
             if stage in ("approved", "audit") and bool(j.get("auditor")) != (stage == "audit"):

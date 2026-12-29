@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- The Concierge and the lane consoles now decide where new work belongs. They read the lane's open projects first: a job
+  that fits one goes into it, work that needs several jobs becomes a new project, and a small one-off goes to the lane's
+  standing board. When two projects fit equally well they ask you. They tell you the choice and the reason in one line,
+  and you can move the job. A project they create is AI-managed, has a goal and waits for your Start project; its drive
+  and limits stay yours too. The Concierge has new commands for this: `opsctl concierge projects`, `project show`,
+  `project create` and `create --project`. `opsctl console project create` now needs `--goal`. `opsctl docs pm` lists the
+  jobs that have no project manager. Needs hub v3.120; an older hub refuses with a clear message (job 3b0a3be1).
 - Every AI-managed project starts in PLAN drive. There a Job-planner's `Does not fit:` and `More jobs:` questions now reach
   the project's PM first. It can answer, move or cancel the job, or start a new one, which then waits for the owner's
   approval. What the PM leaves stays the owner's, and so does every other question of a PLAN job. Until now these

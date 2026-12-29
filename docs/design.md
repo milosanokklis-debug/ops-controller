@@ -1038,7 +1038,10 @@ sudo, no deny list).
   terminals, so it can wait for a reply of the hub lane console. Its files are `console-concierge.json` and
   `console-session-concierge.json`; its carry-over note has no open jobs. Its commands are `opsctl concierge`
   (`opsctl/concierge_cli.py`): `route` splits a request into parts with their lane, the board commands take `--lane`,
-  and `relay --wait` sends a message to a lane console and polls every 5 s for its reply, under 10 minutes.
+  and `relay --wait` sends a message to a lane console and polls every 5 s for its reply, under 10 minutes. `projects`,
+  `project show`, `project create` and `create --project` (hub v3.120) read and use a lane's projects: a job it creates
+  in a project is always PLAN, and a project it creates waits for the owner's Start project. It and the lane consoles
+  choose a new job's board by one rule, the same section in both agent files.
 - One turn at a time per terminal: nothing is claimed in a terminal while its turn runs; owner messages sent
   meanwhile wait in the hub for its next turn. Stop (from pending or any turn reply) kills the process group, TERM then KILL after 10 s, and finishes
   `stopped`. The token is renewed every 10 min; a turn longer than 5.5 h is killed and finishes `error`. A 401

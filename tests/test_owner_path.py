@@ -2,6 +2,7 @@
 "Ways to the owner")."""
 import ast
 import glob
+import json
 import os
 import re
 import unittest
@@ -86,6 +87,44 @@ class TheList(unittest.TestCase):
         text = "\n".join(" | ".join(r) for r in table())
         for way in ("auto-retry", "branch repair", "sign-in", "Approval", "proposal", "Job dead", "PC offline", "summary"):
             self.assertIn(way.lower(), text.lower())
+
+
+class Texts(unittest.TestCase):
+    """What the agents and the docs say about the way to the owner."""
+    TO_OWNER = re.compile(r"owner-step|job helpmee|infra-helpmee|kind helpmee|owner-action")
+    CLASSIC = {"agents/project-manager.md"}  # runs on classic projects only, which have no PM
+
+    def read(self, path):
+        with open(os.path.join(ROOT, path), encoding="utf-8") as f:
+            return " ".join(f.read().split())
+
+    def test_an_agent_that_can_ask_the_owner_knows_the_pm_raises_it(self):
+        files = [os.path.relpath(p, ROOT) for d in ("agents", "agents/shared", "docs/hub")
+                 for p in glob.glob(os.path.join(ROOT, d, "*.md"))]
+        told = [p for p in files if p not in self.CLASSIC | {"docs/hub/opsctl.md"} and self.TO_OWNER.search(self.read(p))]
+        for path in ("agents/bigbosssteven.md", "agents/devops.md", "agents/taskmaster.md", "docs/hub/builder.md"):
+            self.assertIn(path, told)
+        for path in told:
+            with self.subTest(path=path):
+                self.assertIn("PM raises", self.read(path))
+
+    def test_no_text_promises_the_owners_own_answer_to_what_the_pm_gets(self):
+        self.assertNotIn("Wait for the owner's answer", self.read("agents/bigbosssteven.md"))
+        self.assertIn("the PM or the owner was asked", self.read("docs/hub/devops.md"))
+        self.assertIn("the PM raises it to the owner", self.read("docs/hub/guide.md"))
+
+    def test_the_roles_send_the_owners_matters_through_the_pm(self):
+        with open(os.path.join(ROOT, "opsctl", "roles.json"), encoding="utf-8") as f:
+            roles = json.load(f)
+        self.assertIn("the PM raises to the owner", roles["builder"]["task"])
+        self.assertIn("`opsctl pm escalate`", roles["pm"]["task"])
+
+    def test_the_pm_doc_says_where_the_rule_holds_and_what_it_leaves_open(self):
+        text = self.read("docs/hub/pm.md").split("## Where the rule holds")[-1].split(" ## ")[0]
+        for want in ("`opsctl/owner_path.py`", "the listener", "v3.121", "calls the hub API itself with the device's key",
+                     "classic projects", "workspaces", "`standing_board_pm`", "v3.109", "Before Start project"):
+            with self.subTest(want=want):
+                self.assertIn(want, text)
 
 
 def setup_of(case):

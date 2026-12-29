@@ -377,7 +377,7 @@ class AskTest(ManagerCase):
     def test_other_lane_by_a_related_repo_or_a_section(self):
         for argv, action in ((self.new_job(FIX, "--related-repo", "o/else"), "new-job"),
                              (self.sections({"key": "c", "title": "C", "summary": "c", "repo": "o/else", "priority": 2}), "put-sections"),
-                             (self.sections({"key": "c", "title": "C", "summary": "c", "repo": "o/main",
+                             (self.sections({"key": "c", "title": "C", "summary": "c", "repo": "o/main", "priority": 2,
                                              "related_repos": ["o/else"]}), "put-sections")):
             with self.subTest(argv=argv):
                 self.assert_stopped(argv, action, "other_lane")

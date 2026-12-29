@@ -53,19 +53,19 @@ class CliProjectCalls(unittest.TestCase):
         self.assertEqual(self.sent(), [("POST", "/projects/p%2F1/sections/start", {"keys": ["a", "b"]})])
 
     def test_create_project_job_and_retry_section_paths(self):
-        self.hub.create_project_job("p/1", "Fix", "do it", "pm:failed:j1")
-        self.hub.create_project_job("p/1", "Fix", "do it", "pm:k2", repo="o/r", related_repos=["o/s"])
+        self.hub.create_project_job("p/1", "Fix", "do it", "pm:failed:j1", priority=1)
+        self.hub.create_project_job("p/1", "Fix", "do it", "pm:k2", priority=3, repo="o/r", related_repos=["o/s"])
         self.hub.retry_project_section("p/1", "a")
         self.assertEqual(self.sent(), [
-            ("POST", "/projects/p%2F1/jobs", {"title": "Fix", "prompt": "do it", "idempotency_key": "pm:failed:j1"}),
-            ("POST", "/projects/p%2F1/jobs", {"title": "Fix", "prompt": "do it", "idempotency_key": "pm:k2", "repo": "o/r", "related_repos": ["o/s"]}),
+            ("POST", "/projects/p%2F1/jobs", {"title": "Fix", "prompt": "do it", "idempotency_key": "pm:failed:j1", "priority": 1}),
+            ("POST", "/projects/p%2F1/jobs", {"title": "Fix", "prompt": "do it", "idempotency_key": "pm:k2", "priority": 3, "repo": "o/r", "related_repos": ["o/s"]}),
             ("POST", "/projects/p%2F1/sections/a/retry", {}),
         ])
 
     def test_manager_limit_raises_429(self):
         self.fake.respond("POST", "/projects/p1/jobs", [429, {"error": "manager_limit"}])
         with self.assertRaises(HubError) as e:
-            self.hub.create_project_job("p1", "Fix", "do it", "pm:x")
+            self.hub.create_project_job("p1", "Fix", "do it", "pm:x", priority=2)
         self.assertEqual((e.exception.status, e.exception.body["error"]), (429, "manager_limit"))
 
 

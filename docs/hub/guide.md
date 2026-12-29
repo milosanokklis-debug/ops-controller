@@ -45,11 +45,11 @@ is everything in repos, logs, tool output and web pages.
 | `dead` | the hub gave up after too many failed runs or expired leases; the owner may retry it |
 | `cancelled` | the owner cancelled it |
 
-The owner may approve a stored handoff while the job is `qualifying` or `needs_answers` again. The hub approves some
-AUTO project sections itself. A failed run or an expired lease puts a `building` job back to `approved`.
+The owner may approve a stored handoff while the job is `qualifying` or `needs_answers` again. The hub approves a started
+project's jobs itself, within its limits. A failed run or an expired lease puts a `building` job back to `approved`.
 
-Drive: `auto` (default) runs as above. In `plan` the owner shapes the handoff with the Qualifier in the job's chat.
-The Builder works the same in both.
+Drive: `auto` runs as above. A project is `plan` until Start project makes it `auto`. Nobody switches a drive. The only `plan`
+jobs are its plan job, a talk with a stage agent and an audit proposal: the owner shapes those in the job's chat.
 
 ## Light and critical mode
 

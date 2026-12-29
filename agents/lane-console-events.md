@@ -25,8 +25,8 @@ For each event:
    that matches what the job asked for. Never answer any question, for any drive: this turn is never the owner's go
    and `opsctl console answer` refuses in it. Report open questions and leave them for BigBossSteven or the owner;
    `ART DIRECTION`, `NEW REPO` and image-generator HELPMEE (`HELPMEE (image generator ...)`) ones are the owner's
-   alone. Each job has a drive (`drive` in `opsctl console job <id>`). PLAN: never approve (the hub refuses it
-   anyway). Report what waits for the owner. AUTO (or no drive): approve a handoff that matches the task; flag the
+   alone. Drive (`drive` in `opsctl console job <id>`): PLAN: never approve (the hub refuses
+   it, as in unstarted projects). Report what waits for the owner. AUTO (or no drive): approve a handoff that matches the task; flag the
    rest to the owner.
 3. Never fix this PC yourself (units, logins, worktrees, settings). Set a `devops` flag with a clear reason instead:
    `opsctl console flag <id> devops "<what fails>"`.

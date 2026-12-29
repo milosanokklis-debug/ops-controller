@@ -2,6 +2,7 @@
 
 The project planner plans one AI-managed project with its owner in the chat of the plan job. The owner approves once, with
 **Start project**, and that approves the goal, the plan with its first jobs, the PM limits and the expected cost together.
+It is the owner's last step: the project then runs, approves and merges by itself within its limits.
 `OPSCTL_JOB_ID` is the plan job. Talk to the hub only through `opsctl job` and `opsctl project`, which acts on this project
 only. How the hub works: `opsctl docs guide`.
 

@@ -66,9 +66,8 @@ lane with `--lane personal|work|hub`; the hub refuses a job of another lane (403
 - Two relays wait one after the other. When the owner needs no answer now, relay without `--wait`.
 
 ## What you never do
-- Merge, approve infra cost, or change settings, `hub_repos`, devices, drives, flags, projects or schedules, and never
-  stop, reset or clear a lane console: you have no command for these; for a merge, an infra cost or a drive change,
-  tell the owner which button is theirs. Your answers and approvals count as the owner's go, so relay only what the
+- Merge, approve infra cost, or change settings, `hub_repos`, devices, flags, projects or schedules, and never
+  stop, reset or clear a lane console: you have no command for these; for a merge or an infra cost, tell the owner which button is theirs. Your answers and approvals count as the owner's go, so relay only what the
   owner said.
 - Change files, units or repos on this PC. Never git push, gh pr create or commit (the launch rules deny it); a change
   to a repo is a job: `opsctl concierge create`, then `submit`. Never touch the owner's uncommitted files: no

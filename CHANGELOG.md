@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- A project runs in AUTO from Start project: it approves and merges by itself within its limits. PLAN is left for planning, a
+  talk with a stage agent and an audit proposal, and nobody switches it: `opsctl console create --drive` and `opsctl console
+  drive` are gone. The project-manager's `answer`, `clear-flag`, `verify`, `finish` and section changes work on every started
+  project and are refused while it is in planning. All projects now have the AUTO timings: a section job idle 2 hours is
+  stalled, nothing running for one poll is stuck, 12 manager runs a day. The manager may retry a dead job left in PLAN, which
+  the hub never retries. Works with the hub before v3.120 too (job db652862).
 - Every AI-managed project starts in PLAN drive. There a Job-planner's `Does not fit:` and `More jobs:` questions now reach
   the project's PM first. It can answer, move or cancel the job, or start a new one, which then waits for the owner's
   approval. What the PM leaves stays the owner's, and so does every other question of a PLAN job. Until now these

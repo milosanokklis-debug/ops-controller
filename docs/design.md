@@ -553,8 +553,10 @@ by the `qualifier` role (Qualifier, Project-Qualifier, Project-Planner) while th
 - The hub lane is always refused: the owner makes the repo by hand and adds it to `hub_repos`.
 
 ## PLAN and AUTO drive (hub contract v3.25)
-Every job has a drive the owner picks: `auto` (also a job without the field, from an older hub) is everything above.
-`plan`: the owner shapes the plan with the job's Qualifier in the job's chat on the work-mode page.
+Every job has a drive, and nobody picks or switches it (hub v3.120). `auto` (also a job without the field, from an older
+hub) is everything above: every section, change and scheduled job. A project is PLAN only while it is planned; Start
+project makes it AUTO in the same write. `plan` is left for a project's plan job, a talk with a stage agent and an audit
+proposal: the owner shapes the plan with the job's Qualifier in the job's chat on the work-mode page.
 - The Qualifier always runs on Opus. On each start (a later stage is a fresh session, see Qualifier cost), the
   owner's unread chat messages
   (`GET /d/v1/jobs/:id/chat?after=<chat.read_seq>`) go into its prompt as "The owner's chat messages
@@ -622,16 +624,16 @@ project moving. Why its own agent: the scribe only writes the doc, and the plann
 one job's qualify step in the Qualifier slot; the manager needs write powers none of them should have (start jobs,
 retry sections, edit sections) and its own triggers and limits.
 - Triggers (opsctl/listen/project_manager.py, `faults(p, now, stuck_since)`): run on each project the scribe's
-  120 s poll already fetched, so no extra hub read. `failed:<job>`: a failed section the hub does not retry (PLAN
-  drive, a failed or cancelled job, or a dead AUTO job with a `helpmee` flag: v3.48 auto-retry gave up).
-  `stalled:<job>:<last_activity_at>`: an active section job idle 6 h (`STALL_AFTER`) and not waiting on the owner
-  (open questions, a `question` or `helpmee` flag, `awaiting_approval` under PLAN). `stuck:<project>:<UTC day>`:
-  ready or blocked sections and none active or failed, on two fetches 30 min apart. `review:<project>:<UTC day>`: the daily check for
+  120 s poll already fetched, so no extra hub read. `failed:<job>`: a failed section the hub does not retry (a failed or
+  cancelled job, a dead job left in PLAN, or a dead job with a `helpmee` flag: v3.48 auto-retry gave up).
+  `stalled:<job>:<last_activity_at>`: an active section job idle 2 h (`STALL_AFTER`) and not waiting on the owner
+  (open questions, a `question` or `helpmee` flag). `stuck:<project>:<UTC day>`:
+  ready or blocked sections and none active or failed, on two fetches `PROJECT_EVERY` apart. `review:<project>:<UTC day>`: the daily check for
   drift between the doc and what merged, and for missing or wrong sections, once a section is done or a project job
   merged.
 - Limits: a fault key runs once (`manager:<fault>` in the saved tries); the queue `manager_q` and the day count
-  `manager_runs` are saved; one manager run per project at a time (its plan job); at most 6 runs per project per UTC
-  day (`RUNS_PER_DAY`, AUTO `AUTO_RUNS_PER_DAY`; a `review:` or `verify:` fault over it is dropped and the next day's
+  `manager_runs` are saved; one manager run per project at a time (its plan job); at most 12 runs per project per UTC
+  day (`RUNS_PER_DAY`; a `review:` or `verify:` fault over it is dropped and the next day's
   stuck or review fault sees what is left). A recovery fault (`stalled:`, `dead:`, `failed:`, `stuck:` and the
   `_manager_first` kinds) gets `RECOVERY_RUNS_PER_DAY` (6) more runs a day; with both used up a fault waits in
   `manager_q` for the next UTC day (a first try goes the usual way instead) and the plan job gets one HELPMEE per
@@ -640,12 +642,11 @@ retry sections, edit sections) and its own triggers and limits.
   report as hub role `scribe` with agent `project-manager` on the plan job, so they count toward the project cap.
   The hub caps manager jobs (`pm:` keys) at 3 per project in 24 h (contract v3.68, 429 `manager_limit`) and replays a
   key as the same job, so one fault never makes two jobs.
-- What it may do: both drives: retry a failed section below 3 tries (`opsctl project retry`), start a fix or change
-  job in the project (`opsctl project new-job --fault <key>`: hub key `pm:<fault>`; the job is qualified and approved
-  under the project's drive, so under PLAN the owner still decides), put the doc. AUTO only: `put-sections`, never
-  changing or removing a done or active section (the CLI refuses). Escalate (`opsctl project escalate`: HELPMEE on the
-  plan job) for money, logins or secrets, physical steps, a section at 3 tries, the `manager_limit`, and every
-  PLAN-drive decision.
+- What it may do: retry a failed section below 3 tries (`opsctl project retry`), start a fix or change
+  job in the project (`opsctl project new-job --fault <key>`: hub key `pm:<fault>`; the job is AUTO and the
+  hub approves it within the project's limits), put the doc, `put-sections`, never changing or removing a done or active section (the CLI refuses). Escalate (`opsctl project escalate`: HELPMEE on the
+  plan job) for money, logins or secrets, physical steps, a section at 3 tries, and the `manager_limit`. While the project is in planning the CLI
+  refuses its decisions: they are the owner's.
 - PM limits (AI-managed projects, hub contract v3.108, opsctl/limits.py): `limits` on the project says `allow` or `ask`
   per key; a missing key has its default (`limits.KEYS`). The planner drafts the list from `config.context_files` (no files: `{"rules": {}}`) and
   stores it with `opsctl project put-limits`; Start project approves it. A note that repeats a line or 6 words in a row
@@ -984,8 +985,8 @@ sudo, no deny list).
   `--resume <session>` when the hub has a session whose transcript exists, else `--session-id <new>` (posted to
   `/console/state` at once). cwd is the lane user's home, never the kit root; the prompt goes on stdin, with hub
   event bodies in a data block.
-- Drive (v3.25): `opsctl console create --drive plan|auto` and `opsctl console drive <id> plan|auto` (owner turns
-  only; the hub refuses them, and approving or answering for a PLAN job, in an event turn). Event turns approve an
+- Drive: opsctl offers no choice (hub v3.120). The hub refuses to approve or answer for a PLAN job, and to approve a job
+  of a project in planning, in an event turn. Event turns approve an
   AUTO handoff that matches the task and never act for a PLAN job.
 - Event turns never answer a question, for any drive: the answer would be stored as `console:<lane>` and read as the
   owner's. The listener sets `OPS_CONSOLE_TURN` (`event` or `owner`) from the claim's kind, and `opsctl console answer`

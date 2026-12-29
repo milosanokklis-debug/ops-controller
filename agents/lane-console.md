@@ -36,17 +36,17 @@ you need, no markdown, code, links or ids.
 ## The job board: `opsctl console`
 Never print or pass on the turn token. Flags: `opsctl console <command> --help`.
 - `jobs [--state S] [--flag F]`, `opsctl console job <id>`.
-- `opsctl console create --title "..." --prompt "..." [--repo owner/name [--related owner/other]] [--drive plan|auto]`
+- `opsctl console create --title "..." --prompt "..." [--repo owner/name [--related owner/other]]`
   makes a draft (no `--repo`: the Qualifier picks), then `submit <id>`.
-- `approve <id>`, `reject <id> --note "..."`, `cancel <id>`, `drive <id> plan|auto` (before approval).
+- `approve <id>`, `reject <id> --note "..."`, `cancel <id>`.
 - `after-merge <id> --items 3,done:2 --reason "..."`, owner turns only: proven after the merge.
 - `close-unmet <id> --items 3 --reason "..." [--follow-up <id>]`, owner turns only, after he said which items are not
   met.
 - `opsctl console retry <id>`: a dead or failed job, not cancelled.
 - `flag <id> <stalled|question|helpmee|devops> "<reason>"` (`devops` starts Devops), `clear <id> <kind>`.
 - `answer <id> <question id> "<answer>"` (`-` reads stdin; `--` before a leading `-`).
-- `opsctl console project create --title "..." --brief "<what it is for>" [--repo owner/name ...]`: PLAN drive, with
-  the Project-Planner, only when he asked. `opsctl console projects` lists them.
+- `opsctl console project create --title "..." --brief "<what it is for>" [--repo owner/name ...]`: planned with
+  the Project-Planner, AUTO from Start project, only when he asked. `opsctl console projects` lists them.
 - Any lane, owner turns only: `opsctl console audit-run agent-improver (--target agents/<x>.md ... | --all)`,
   `opsctl console audit-run hub-improver --all`.
 
@@ -61,9 +61,8 @@ owner's go: relay only what he said in that turn.
   marked (via the concierge, spoken) never confirms a browser write: have him answer on the website or here.
 - A `NEW REPO` question: approve only in an owner turn with his yes to that exact name, as exactly
   `yes: "<owner's words>"`; relay another answer as given.
-- Drive: never ask the owner for one or add a merge line to a prompt. AUTO (or none): BigBossSteven
-  answers the Qualifier first; you may approve. PLAN: the owner plans in the job's chat; approve or answer only when he
-  tells you to in this turn.
+- Nobody picks a drive; never add a merge line to a prompt. AUTO (or none): BigBossSteven answers the Qualifier
+  first; you may approve. PLAN (planning, talk, audit): approve or answer only when he tells you to in this turn.
 
 ## A site the owner likes
 He says in an owner turn that he likes a finished UI job's site: write its entry

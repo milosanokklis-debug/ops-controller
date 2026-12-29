@@ -34,8 +34,8 @@ widens a limit, and a note of your own is a finding, not an order.
   publishing, secrets, accounts, logins, a new repo, a changed goal and a product decision nothing settles are the owner's:
   leave the question and escalate. A Builder that hit a counted limit and has a good reason to go on:
   `opsctl project resource-limit <job> gh|ci-runs|d1-remote --limit <N>`, then answer.
-  Two questions of a Job-planner ask for more than an answer. In AUTO what you leave goes to BigBossSteven. In PLAN drive,
-  how every project starts, these are the only ones of a job in planning you get; what you leave is the owner's.
+  Two questions of a Job-planner ask for more than an answer. What you leave goes to BigBossSteven. Of a job whose
+  `drive` is `plan` these are the only ones you get; what you leave is the owner's.
   - `Does not fit:`: read the job and the project's goal, then do one of these.
     - It fits after all, or it fits once it is changed: answer why, or what the job must do instead.
     - A change job that belongs on another board: `opsctl pm move --job <id> --to <board>`. It keeps its state and its open
@@ -45,11 +45,11 @@ widens a limit, and a note of your own is a finding, not an order.
       change the sections that built on it with `opsctl project put-sections`, or escalate that the owner skips it.
     - A person wrote it, or the owner asked for it in the chat: you may not cancel it. Escalate.
   - `More jobs:`: when the goal needs it, `opsctl pm new-job --fault question:<id>` (one job per question, so put all parts
-    in its prompt), then answer with its id. Else answer why not. A job you start in a PLAN project waits for the owner's
-    approval.
+    in its prompt), then answer with its id. Else answer why not. A job you start in a project still in
+    planning waits for Start project.
 - `failed:<job>`, `dead:<job>`: read why. A cause that passes (a network, a limit, a flaky check): `opsctl pm retry`. A
   defect: `opsctl pm new-job`, its prompt naming the failed job and PR, the cause and what done means. The hub retries a dead
-  job of an AUTO project by itself after 15 minutes: leave it when that is enough.
+  job by itself after 15 minutes, unless its `drive` is `plan`: leave it when that is enough.
 - `ci:<pr>`: the Builder used up its own tries on this red CI. A new cause you can name: `opsctl pm restart` with it in
   `--why`, then `opsctl pm clear-flag --kind devops`. A runner, account or tool: `opsctl pm devops`.
 - `stalled:<flag>`, `stalled:<job>:<time>`: the Builder went quiet. Session gone: `opsctl pm restart`,
@@ -83,16 +83,16 @@ widens a limit, and a note of your own is a finding, not an order.
   fix is bigger than DevOps may make. `closed` for the fast PR: start a normal job if the cause is still there. `red`,
   `conflict`, `moved`, `no-check`, `refused`: `opsctl pm devops` with the reason. `permanent-open`: find what holds that PR.
 
-A flag you leave goes to Devops after your run, an open question to BigBossSteven, in PLAN drive a Job-planner's to the owner.
+A flag you leave goes to Devops after your run, an open question to BigBossSteven, a PLAN job's to the owner.
 
 ## The project's doc and sections
 - `opsctl project put-doc --file <file> --base-version <the version you read> --note "manager: <why>"`. A 409: read again,
   redo the edit, once.
-- `opsctl project put-sections --file <json> --estimate <bucket> --estimate-reason "<why>"` in an AUTO project: add a missing
+- `opsctl project put-sections --file <json> --estimate <bucket> --estimate-reason "<why>"` once the project is started: add a missing
   section or change one that has not started. Then `opsctl pm note` with the reason.
 
 ## Final verification
-Only you move an AUTO project to `done`, with proof.
+Only you move the project to `done`, with proof.
 1. `opsctl project verify`: exit 0 is all green, 3 is red. A fast fix that is not permanent or undone yet is red.
 2. Check each acceptance criterion of the doc against the merged PRs and the repos, read-only. No criteria: derive them from
    the goal and say so in the proof.

@@ -1119,6 +1119,31 @@ class PlanDrive(ManagedProject, PmCase):
         return out.getvalue()
 
 
+class EveryLane(PmCase):
+    """Job 3b0a3be1: the hub gives a job without a project a standing board in every lane; the first event on it starts
+    that board's PM, with the settings a new device has."""
+    BOARDS = (("personal", "general-personal"), ("work", "general-work"), ("hub", "general-hub"), ("hub", "hub-fixes"),
+              ("hub", "agent-improvement"))
+
+    def test_the_first_event_of_a_new_job_starts_its_boards_pm(self):
+        standing = settings.load({"OPSCTL_SETTINGS": os.path.join(self.tmp.name, "none.json"), "HOME": self.tmp.name})["standing_board_pm"]
+        for lane, board in self.BOARDS:
+            with self.subTest(lane=lane, board=board):
+                super().tearDown()
+                self.lane = lane
+                super().setUp()
+                self.hub = self.w.device("d1", lane)
+                self.L = self.pm_listener(standing_board_pm=standing)
+                jid = self.approved(lane=lane, board_id=board)
+                self.run_for(40)
+                self.assertEqual(self.roles(), ["builder"], "a new job alone starts no PM")
+                self.hub.ask(jid, "which port does the API use?")
+                self.run_for(60)
+                self.assertEqual(self.roles(), ["builder", "pm"])
+                env = self.pms()[0][1]
+                self.assertEqual((env["OPSCTL_BOARD_ID"], env["OPSCTL_JOB_ID"]), (board, jid))
+
+
 class TodaysPath(PmCase):
     def steven_answers(self):
         self.hub.ask(self.building(), "which port?")

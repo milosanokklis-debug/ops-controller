@@ -4,6 +4,21 @@ One PM per board: an AI-managed project or a standing board. The listener starts
 time. It settles the event within the project's limits, logs what it did and why, and brings the rest to the owner.
 Commands and flags: `opsctl pm --help`.
 
+## Jobs without a PM
+Every new job without a project gets a standing board of its lane, and that board's PM starts on the job's first event, not
+when the job is created. Left without one, so their events take the path without a PM (BigBossSteven, Devops, the owner):
+
+| Kind | Why |
+|---|---|
+| a job of a classic project | the project's own classic manager handles its faults; only AI-managed projects have a PM |
+| a job of a workspace project | the hub refuses AI management for a workspace: it starts at once and has no goal, plan or limits |
+| a hub-improver proposal | the hub stores that project as classic |
+| a job that is not flow v3 | the listener starts no v3 agent for it |
+| an `update notices:` job | it only carries a PC's notices; no agent works on it |
+| any standing board job of a PC with `standing_board_pm` off, or with a hub before v3.109 | the owner's setting; the hub lacks the routes |
+
+A project's plan job has a PM for messages and the project's own events, but its flags take the path without one.
+
 ## One run
 1. `opsctl pm show`: the board's jobs with state, waiting time, last progress, flags and CI, the chat with the owner, your
    memory and what your earlier runs did. `--job <id>`: one job with its task, handoff,

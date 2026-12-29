@@ -6,7 +6,7 @@ rename. An existing repo is never changed.
 import re
 from urllib.parse import quote
 
-from opsctl import accounts, agents, claude, rules
+from opsctl import accounts, agents, claude, owner_path, rules
 from opsctl.proof import Refused
 
 _NAME = re.compile(r"[A-Za-z0-9._-]{1,100}")
@@ -40,8 +40,7 @@ def question(full, why):
 
 
 def _questions(job, full):
-    return [q for q in job.get("questions") or [] if q.get("audience") == "owner"
-            and str(q.get("text") or "").startswith(_question_start(full))]
+    return [q for q in job.get("questions") or [] if owner_path.owner_text(q).startswith(_question_start(full))]
 
 
 def is_open(job, full):

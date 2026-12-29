@@ -20,7 +20,7 @@ import tempfile
 import time
 from urllib.parse import urlsplit
 
-from opsctl import branch_repair, checksite, ci, credential, direction, followup, gate, handoff as handoff_check, infra, lane_mcp, newrepo, prlimit, proof, qa, ref_delete, state
+from opsctl import branch_repair, checksite, ci, credential, direction, followup, gate, handoff as handoff_check, infra, lane_mcp, newrepo, owner_path, prlimit, proof, qa, ref_delete, state
 from opsctl.agents import BUILDERS, TIERS, data_block, is_plan
 from opsctl.claude import MAX_RELATED
 from opsctl.hub import MAX_TEXT, HubError
@@ -522,10 +522,21 @@ def _ask(hub, jid, role, args, env, out):
         raise Refused("an art-direction question needs an image per option: ask it with `opsctl job direction`")
     if args.text.lstrip().startswith(NOT_ACHIEVED):
         raise Refused("a NOT ACHIEVED question comes only from `opsctl job finish --not-achieved`")
-    return _post_question(hub, jid, role, args.text, out)
+    return _post_question(hub, jid, role, args.text, out, env)
 
 
-def _post_question(hub, jid, role, text, out, audience=None):
+def _handed(hub, jid, kind, text, env, out, args=None):
+    """The board's PM got what would go to the owner, and the agent was told; False without a PM."""
+    if not owner_path.hand_over(hub, _find(hub, jid), kind, text, env, args):
+        return False
+    out.write(owner_path.END_TURN)
+    return True
+
+
+def _post_question(hub, jid, role, text, out, env, audience=None, kind="question"):
+    """kind: what the PM reads in the mark of a question for the owner."""
+    if (audience or ASK_AUDIENCE[role]) == "owner" and _handed(hub, jid, kind, text, env, out):
+        return 0
     try:
         ok = hub.ask(jid, text, audience=audience or ASK_AUDIENCE[role]) is not False
     except HubError as e:
@@ -563,7 +574,7 @@ def _new_repo(hub, jid, role, args, env, out):
         if len(why) > 500:
             raise Refused("--why has %d characters, at most 500: say in one line what the repo is for" % len(why))
         newrepo.check_free(gh, full)
-        return _post_question(hub, jid, role, newrepo.question(full, why), out)
+        return _post_question(hub, jid, role, newrepo.question(full, why), out, env, kind="new-repo")
     q = newrepo.approval(job, full, env)
     try:
         repo = newrepo.create(gh, full, jid, before_post=lambda: hub.progress(
@@ -610,6 +621,8 @@ def _helpmee(hub, jid, role, args, env, out):
         raise Refused("a blocked merge or CI is not an owner matter: read `gh pr view <url> --json "
                       "statusCheckRollup,mergeStateStatus`; pending: answer wait for checks; red: devops; CLEAN: "
                       "merge normally without --admin. A real secret or login need: ask for it without the merge words")
+    if _handed(hub, jid, "helpmee", args.text, env, out):
+        return 0
     if hub.ask(jid, args.text, audience="owner") is False:
         out.write("opsctl job: the hub refused the HELPMEE\n")
         return 1
@@ -648,7 +661,10 @@ def _infra_approve_from_task(hub, jid, role, args, env, out):
 
 def _infra_helpmee(hub, jid, role, args, env, out):
     j, others, c = _infra_job(hub, jid, env)
-    if hub.ask(jid, infra.helpmee_text(j, others, c, " ".join(args.reason.split())), audience="owner") is False:
+    text = infra.helpmee_text(j, others, c, " ".join(args.reason.split()))
+    if _handed(hub, jid, "infra", text, env, out):
+        return 0
+    if hub.ask(jid, text, audience="owner") is False:
         out.write("opsctl job: the hub refused the HELPMEE\n")
         return 1
     out.write("HELPMEE raised\n")
@@ -680,12 +696,16 @@ def _imagegen(hub, jid, role, args, env, out):
             prefix, text = imagegen.FAILING_PREFIX, imagegen.failing(user, "`claude mcp list` failed (rc %s)" % rcs[-1])
         else:
             prefix, text = imagegen.HELPMEE_PREFIX, imagegen.helpmee(user)
-    asked = direction.open_question((_find(hub, jid) or {}).get("questions"), prefix)
+    j = _find(hub, jid) or {}
+    asked = direction.open_question(j.get("questions"), prefix)
+    if owner_path.hand_over(hub, j, "imagegen", asked or text, env):
+        out.write("blocked: %s" % owner_path.END_TURN)
+        return 3
     if not asked and hub.ask(jid, text, audience="owner") is False:
         out.write("opsctl job: the hub refused the HELPMEE\n")
         return 1
     out.write("blocked: %s; post progress and end your turn; you are resumed when the owner answers\n"
-              % ("the owner already has this HELPMEE" if asked else text))
+              % ("this HELPMEE is open already" if asked else text))
     return 3
 
 
@@ -706,18 +726,18 @@ def _direction(hub, jid, role, args, env, out):
     if args.failed is not None:
         if not args.failed.strip() or args.option:
             raise Refused("--failed needs the reason, and no --option")
-        return _direction_failed(hub, jid, role, j, args.failed, out)
+        return _direction_failed(hub, jid, role, j, args.failed, out, env)
     text = direction.one_line("--text", args.text, direction.MAX_QUESTION)
     options = direction.read_options(args.option, env)
     if direction.open_question(j.get("questions"), direction.prefix(args.round)):
-        out.write("the owner already has round %d's question; post progress and end your turn\n" % args.round)
+        out.write("round %d's question is open already; post progress and end your turn\n" % args.round)
         return 0
     try:
         ids, confirm = attachments.upload_images(options, *_job_images(jid, env), env)
     except attachments.AttachError as e:
-        return _direction_failed(hub, jid, role, j, str(e), out)
+        return _direction_failed(hub, jid, role, j, str(e), out, env)
     asked = direction.question(args.round, text, [note for _, _, note in options], ids)
-    rc = _post_question(hub, jid, role, asked, out, audience="owner")
+    rc = _post_question(hub, jid, role, asked, out, env, audience="owner", kind="direction")
     err = confirm() if rc == 0 else None
     if err is not None:
         out.write("the question's images are not confirmed: %s. The website drops them after a day; do not ask again "
@@ -726,12 +746,12 @@ def _direction(hub, jid, role, args, env, out):
     return rc
 
 
-def _direction_failed(hub, jid, role, job, reason, out):
+def _direction_failed(hub, jid, role, job, reason, out, env):
     if direction.open_question(job.get("questions"), direction.HELPMEE_PREFIX):
-        out.write("blocked: the owner already has this HELPMEE; post progress and end your turn\n")
+        out.write("blocked: this HELPMEE is open already; post progress and end your turn\n")
         return 3
     out.write("no art-direction question asked: %s\n" % reason)
-    return _post_question(hub, jid, role, direction.helpmee(reason), out, audience="owner") or 3
+    return _post_question(hub, jid, role, direction.helpmee(reason), out, env, audience="owner", kind="direction") or 3
 
 
 def _answer(hub, jid, role, args, env, out):
@@ -749,6 +769,9 @@ def _answer(hub, jid, role, args, env, out):
     if q is None or q.get("answer") is not None or not (q.get("audience") == "steven" or qualifier_q):
         raise Refused("question %s is not an open steven question of job %s, nor an open Qualifier question of a "
                       "needs_answers job" % (args.question, jid))
+    item = owner_path.marked(q)
+    if item and item[0] in owner_path.OWNER_ONLY:
+        raise Refused("question %s waits for the project manager, who takes it to the owner: leave it open" % args.question)
     if newrepo.reserved(q.get("text")):
         raise Refused("question %s asks the owner to approve a new repo: leave it open for the owner" % args.question)
     if direction.reserved(q.get("text")):
@@ -1943,7 +1966,7 @@ def _not_achieved(hub, jid, role, j, reason, report, path, env, out):
         out.write("the owner has not answered yet; end your turn now, you are resumed with the answer\n")
         return 0
     if q is None or escalated or q["answer"].startswith(HUB_CLOSED):
-        return _post_question(hub, jid, role, text, out)
+        return _post_question(hub, jid, role, text, out, env)
     if not q["answer"].startswith("APPROVED"):
         raise Refused("BigBossSteven did not approve ending this job as not achieved: %s" % q["answer"])
     kept = _report_posted(j, q["answered_at"])
@@ -1955,7 +1978,7 @@ def _not_achieved(hub, jid, role, j, reason, report, path, env, out):
         if e.status == 422:
             raise Refused("the hub does not take not_achieved (needs hub v3.102): update the hub; the job stays open")
         if isinstance(e.body, dict) and e.body.get("error") == "not_approved":
-            return _post_question(hub, jid, role, text, out)
+            return _post_question(hub, jid, role, text, out, env)
         raise
     out.write("job ended as not achieved (%s)\n" % ("the report posted earlier was kept" if kept else "report posted"))
     return 0
@@ -2110,10 +2133,15 @@ def _mode(hub, jid, role, args, env, out):
     return 0
 
 
+CONNECTION = re.compile(r"connection \S+: ")  # the hub ends such a HELPMEE by itself once the connection works
+
+
 def _flag(hub, jid, role, args, env, out):
     if args.op == "set":
         if args.kind == "helpmee":
             _no_terminal_step(args.reason)
+            if _handed(hub, jid, "connection" if CONNECTION.match(args.reason) else "helpmee", args.reason, env, out):
+                return 0
         hub.set_flag(jid, args.kind, args.reason)
     else:
         hub.clear_flag(jid, args.kind)
@@ -3016,6 +3044,9 @@ def _ask_ref_delete(hub, jid, args, why, env, out):
             body = ref_delete.ask(c, args.ref, args.commit)
     except branch_repair.ERRORS as e:
         raise Refused(str(e))
+    if _handed(hub, jid, "ref-delete", "Delete %s of %s at %s: %s" % (args.ref, repo, args.commit[:12], why), env, out,
+               {"repo": repo, "ref": args.ref, "commit": args.commit, "reason": why}):
+        return 0
     try:
         hub.ask_branch_repair(jid, dict(body, repo=repo, why=why))
     except HubError as e:
@@ -3034,6 +3065,9 @@ def _ask_branch_repair(hub, jid, args, why, env, out):
             tip, target, commits = branch_repair.plan(c, branch_repair.branch_of(jid), args.to)
     except branch_repair.ERRORS as e:
         raise Refused(str(e))
+    if _handed(hub, jid, "branch-repair", "Move the job's branch of %s from %s back to %s (%d commit(s) go): %s"
+               % (repo, tip[:12], target[:12], len(commits), why), env, out, {"repo": repo, "to": args.to, "why": why}):
+        return 0
     try:
         hub.ask_branch_repair(jid, {"repo": repo, "tip": tip, "target": target, "commits": commits, "why": why})
     except HubError as e:
@@ -3046,7 +3080,10 @@ def _ask_branch_repair(hub, jid, args, why, env, out):
 def _ask_credential(hub, jid, args, why, env, out):
     credential.store_for(env, args.name)
     head = "connection %s: " % args.name
-    j = hub.set_flag(jid, "helpmee", "%s%s. Add it on the site's Connections page." % (head, why.rstrip(".")))
+    reason = "%s%s. Add it on the site's Connections page." % (head, why.rstrip("."))
+    if _handed(hub, jid, "connection", reason, env, out):
+        return 0
+    j = hub.set_flag(jid, "helpmee", reason)
     if not any(f["kind"] == "helpmee" and not f.get("cleared_at") and f["reason"].startswith(head) for f in j.get("flags") or []):
         out.write("opsctl job: this job already asks the owner something else, so nothing was asked; ask again once that "
                   "is answered\n")
@@ -3063,8 +3100,13 @@ def _owner_step(hub, jid, role, args, env, out):
     slug = re.sub(r"[^a-z0-9]+", "-", args.title.lower()).strip("-")
     if not slug:
         raise Refused("--title needs letters or digits: %r" % args.title)
+    body["fingerprint"] = slug[:200]
+    if owner_path.hand_over(hub, _find(hub, jid), "owner-step", "%s\n\n%s\n\nBlocks: %s" % (args.title, body["steps"], args.blocks),
+                            env, body, waits=False):
+        out.write(owner_path.HANDED + "; go on with your work\n")
+        return 0
     try:
-        t = hub.add_owner_todo(jid, dict(body, fingerprint=slug[:200]))
+        t = hub.add_owner_todo(jid, body)
     except HubError as e:
         return _too_old(out, e, "owner-step", "v3.97", "nothing recorded. Put the steps in `opsctl job progress` instead")
     out.write("owner to-do %s: %s\n" % (t["state"], t["id"]))

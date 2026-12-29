@@ -339,6 +339,10 @@ class CliHub:
     def answer(self, question_id, text):
         return self._ok("POST", "/questions/%s/answer" % _jid(question_id), {"answer": _cap(text)})[1]
 
+    def raise_question(self, question_id, note):
+        """hub v3.121: a question marked for the PM becomes the owner's, with the PM's note (404 on a hub before it)."""
+        return self._ok("POST", "/questions/%s/raise" % _jid(question_id), {"note": _cap(note)})[1]
+
     def jobs(self, flag=None, state=None, open_only=False, progress_since=None):
         """open_only (hub v3.19): leave out done, failed and dead jobs, so a poll does not read the whole history.
         progress_since (hub v3.33): only the progress entries after that cursor, with seq and progress_cursor."""

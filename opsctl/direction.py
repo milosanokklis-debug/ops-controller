@@ -1,6 +1,6 @@
 """The art-direction question: the owner sees one image per option and only the owner picks (hub contract v3.96, which
 also refuses a device's answer). The website reads the text that question() writes."""
-from opsctl import attachments
+from opsctl import attachments, owner_path
 from opsctl.proof import Refused
 
 LETTERS = "ABCDE"
@@ -55,6 +55,6 @@ def helpmee(reason):
 
 
 def open_question(questions, start):
-    """An unanswered owner question whose text starts with start."""
-    return any(q.get("answer") is None and q.get("audience") == "owner" and str(q.get("text") or "").startswith(start)
-               for q in questions or [])
+    """The text of an unanswered question to the owner, or to the PM for him, that starts with start; "" without one."""
+    return next((owner_path.owner_text(q) for q in questions or []
+                 if q.get("answer") is None and owner_path.owner_text(q).startswith(start)), "")

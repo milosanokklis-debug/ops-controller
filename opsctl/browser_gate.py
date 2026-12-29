@@ -12,7 +12,7 @@ import os
 import re
 import urllib.parse
 
-from opsctl import agents
+from opsctl import agents, owner_path
 from opsctl.hub import MAX_TEXT, HubError, seconds
 
 SIGN_IN, CONFIRM = "HELPMEE (browser sign-in)", "HELPMEE (browser confirm)"
@@ -87,15 +87,14 @@ def waiting(job):
     """The newest browser question to the owner, or the helpmee flag set in its place: {id, open, at, ended, question},
     with question None for a flag. None when there is none."""
     ours = (SIGN_IN, CONFIRM)
-    asked = [q for q in job.get("questions") or [] if q.get("audience") == "owner"
-             and str(q.get("text") or "").startswith(ours)]
+    asked = [q for q in job.get("questions") or [] if owner_path.owner_text(q).startswith(ours)]
     found = [{"id": q["id"], "open": q.get("answer") is None, "at": seconds(q.get("asked_at")) or 0,
               "ended": seconds(q.get("answered_at")) or 0, "question": q}
              for q in asked]
     for f in job.get("flags") or []:  # asking sets a helpmee flag with the question's own text: not a second one
         reason = str(f.get("reason") or "")
         if f.get("kind") == "helpmee" and reason.startswith(ours) and not any(
-                q["text"].startswith(reason) for q in asked):
+                owner_path.owner_text(q).startswith(reason) for q in asked):
             found.append({"id": f["id"], "open": f.get("cleared_at") is None, "at": seconds(f.get("set_at")) or 0,
                           "ended": seconds(f.get("cleared_at")) or 0, "question": None})
     return max(reversed(found), key=lambda w: w["at"]) if found else None
@@ -208,7 +207,7 @@ class Action:
             *(["Off or not ticked: %s" % ", ".join(off)] if off else []),
             "Form id: %s" % digest,
             "Answer `yes` to allow exactly this once within 24 hours; any other answer means no."])
-        if len(text) > MAX_TEXT:
+        if len(text) > MAX_TEXT - owner_path.MARK_MAX:
             raise ValueError("the form is too long for one question, so the owner cannot see all of it" + HIMSELF)
         return text
 
@@ -244,8 +243,7 @@ class Gate:
 
     def _confirmed(self, action, text):
         job = self.hub.job(self.jid)
-        same = [q for q in job.get("questions") or [] if q.get("audience") == "owner"
-                and str(q.get("text") or "").strip() == text and q.get("answer") is not None]
+        same = [q for q in job.get("questions") or [] if owner_path.owner_text(q).strip() == text and q.get("answer") is not None]
         if not same:
             return False
         q = max(reversed(same), key=lambda q: seconds(q.get("asked_at")) or 0)

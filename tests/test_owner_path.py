@@ -188,6 +188,8 @@ class JobCommands(Commands):
 
     def test_a_new_repo(self):
         self.qualifying()
+        with open(os.path.join(self.sd, "settings.json"), "w") as f:
+            f.write('{"github": {"default": "me"}}')
         ask = ("qualifier", "new-repo", "ask", "--name", "me/launcher", "--why", "the app's code")
         with mock.patch.object(newrepo, "check_free", lambda gh, full: None):
             self.handed(self.run_(*ask), "new-repo", newrepo.question("me/launcher", "the app's code"))
@@ -243,9 +245,9 @@ class DirectionCommands(Commands):
 
     def test_failed_images(self):
         self.as_builder()
-        for _ in range(2):
-            self.handed(self.run_("builder", "direction", "--round", "1", "--failed", "no login"), "direction",
-                        test_art_direction.FAILED % "no login", rc=3)
+        failed = ("builder", "direction", "--round", "1", "--failed", "no login")
+        self.handed(self.run_(*failed), "direction", test_art_direction.FAILED % "no login", rc=3)
+        self.handed((0, "project manager" + self.run_(*failed)[1]), "direction", "no login")
 
 
 class ProjectDirection(ProjectBoard, DirectionCommands, setup_of(test_art_direction.DirectionTest)):
@@ -257,6 +259,10 @@ class StandingDirection(StandingBoard, DirectionCommands, setup_of(test_art_dire
 
 
 class OwnerActions(Commands):
+    def setUp(self):
+        super().setUp()
+        self.w.jobs[self.jid].update(holder="d1", lease_expires_at=self.w.now + 10 ** 6)
+
     def state_dir(self):
         return self.env["OPSCTL_STATE_DIR"]
 

@@ -23,7 +23,7 @@ import time
 import urllib.parse
 
 from opsctl import config as opsctl_config
-from opsctl import browser, browser_gate, proof, settings, state, sweep
+from opsctl import browser, browser_gate, owner_path, proof, settings, state, sweep
 from opsctl.browser_gate import clean, line, where
 from opsctl.hub import CliHub, HubError
 
@@ -704,6 +704,13 @@ class Holder:
             raise proof.Refused("the action could not be logged on the job, so it was not done: %s" % e)
 
     def _ask(self, text):
+        kind = "confirm" if text.startswith(browser_gate.CONFIRM) else "sign-in"
+        try:
+            handed = owner_path.hand_over(self.hub, self.hub.job(self.jid), kind, text, self.env)
+        except HubError as e:
+            raise proof.Refused("the owner is needed but could not be asked: %s" % e)
+        if handed:
+            raise Asked("The project manager has it now and asks the owner: %s" % text.splitlines()[0])
         try:
             open_now = browser_gate.waiting(self.hub.job(self.jid) or {})
             if not (open_now and open_now["open"]) and self.hub.ask(self.jid, text, audience="owner") is False:

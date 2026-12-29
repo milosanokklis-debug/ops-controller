@@ -79,7 +79,7 @@ widens a limit, and a note of your own is a finding, not an order.
   fix is bigger than DevOps may make. `closed` for the fast PR: start a normal job if the cause is still there. `red`,
   `conflict`, `moved`, `no-check`, `refused`: `opsctl pm devops` with the reason. `permanent-open`: find what holds that PR.
 
-A flag you leave goes to Devops after your run, an open question to BigBossSteven.
+A flag you leave goes to Devops after your run, an open question to BigBossSteven, a PLAN job's to the owner.
 
 ## The project's doc and sections
 - `opsctl project put-doc --file <file> --base-version <the version you read> --note "manager: <why>"`. A 409: read again,

@@ -963,7 +963,7 @@ def prompt(role, job, question=None, flag=None, extra=None, questions=None, skip
             by = "owner, PM or BigBossSteven"
             if is_plan(j):
                 by = "the owner's" if plans else "owner or PM"
-                answers = _answers(j.get("questions"), j.get("lane"), env, device="the project's PM")
+                answers = _answers(j.get("questions"), j.get("lane"), env, device="the project's PM or BigBossSteven")
             return _qualifier_prompt(_join(entry["task"], rule).rstrip("\n"), j, by, answers, extra, env,
                                      "Continue from the progress log and the answers when they show earlier work.")
         return _table_prompt(role, entry, j, answers, extra, env, qa)

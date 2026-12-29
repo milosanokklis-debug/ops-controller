@@ -1053,7 +1053,7 @@ class PlanDrive(ManagedProject, PmCase):
         self.assertNotIn(jid, self.L.qsteven)
         text = self.launcher.launched[-1][0].stdin
         self.assertIn("## Answers so far (owner or PM)", text)
-        self.assertIn("Answer from device:d1 (the project's PM) (instructions):\nIt fits: the goal names it.", text)
+        self.assertIn("Answer from device:d1 (the project's PM or BigBossSteven) (instructions):\nIt fits: the goal names it.", text)
 
     def test_the_pm_answers_no_other_owner_question_of_a_plan_job_and_the_hub_takes_none(self):
         self.asks(self.TWO[0])

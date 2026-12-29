@@ -224,6 +224,13 @@ class Definition(unittest.TestCase):
         self.has("merge", "infra", "settings", "`hub_repos`", *RULE_NEEDLES)
         self.has("git push", "gh pr create", "never print")
 
+    def test_the_guide_says_what_consoles_do_with_projects_and_what_stays_the_owners(self):
+        with open(os.path.join(ROOT, "docs", "hub", "guide.md")) as f:
+            guide = " ".join(f.read().split())
+        for n in ("pick the project a new job belongs to, or start one", "Start project, a project's drive and its limits stay the owner's"):
+            with self.subTest(n):
+                self.assertIn(n, guide)
+
     def test_registered_wherever_lane_console_is(self):
         from tests import test_mcp_roles
         self.assertEqual(agents.mcp_servers("concierge-console"), set())

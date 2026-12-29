@@ -7,7 +7,7 @@ In a project console's turn (hub v3.76) they act on that project only (403 wrong
 the project in a data block and `project note` logs a note in it. There (OPS_CONSOLE_PROJECT set) `create` exits 1
 "project link missing" unless the hub's answer is a change job of that project.
 `opsctl console attach` stores images on the website and posts one console message that shows them.
-`answer` is refused in an event turn (OPS_CONSOLE_TURN=event), for every question and drive: the hub stores it as
+`answer` is refused in an event turn (OPS_CONSOLE_TURN=event), for every question: the hub stores it as
 `console:<lane>`, which readers take for the owner's words.
 `opsctl console connections attach|remove` changes this PC's lane profile, not the hub, and only in an owner turn.
 `opsctl console connections` prints one line per connection instead: lane/device name: state, error and fix.
@@ -43,9 +43,7 @@ def parser():
     c.add_argument("--related", action="append", help="a related repo (repeatable)")
     c.add_argument("--path", default=".", help="where in the repo the work happens (default .)")
     c.add_argument("--json", help="the whole JobInput as JSON; - reads stdin")
-    c.add_argument("--drive", choices=("plan", "auto"), help="plan: the owner shapes the plan with the Qualifier and "
-                   "allows the merge; auto (the hub's default): the agents run it end to end")
-    pr = sub.add_parser("project", help="start a hub project in this lane (PLAN drive); in a project console: "
+    pr = sub.add_parser("project", help="start a hub project in this lane; in a project console: "
                         "show it, log a note, schedule its jobs").add_subparsers(dest="action", parser_class=_Parser)
     pr.add_parser("show", help="the project console's project: doc, sections, jobs, log, schedules")
     pr.add_parser("note", help="log a note (a result, a link) in the project console's project").add_argument("text")
@@ -73,9 +71,6 @@ def parser():
         a.add_argument("--note", required=need)
     sub.add_parser("infra-approve", help="the owner approves a work-lane job's infra cost over the cap (owner turns "
                    "only; never Grafana over the free plan)").add_argument("id")
-    d = sub.add_parser("drive", help="set a job's drive (owner turns only, before approval)")
-    d.add_argument("id")
-    d.add_argument("drive", choices=("plan", "auto"))
     am = sub.add_parser("after-merge", help="set which steps and Done-when items are proven after the merge (owner "
                         "turns only; hub v3.101)")
     am.add_argument("id")
@@ -172,8 +167,6 @@ def route(a, stdin, lane, project=None):
                 body["repo"] = a.repo
             if a.related:
                 body["related_repos"] = list(a.related)
-        if a.drive:
-            body["drive"] = a.drive
         body.setdefault("flow", "v3")
         body.setdefault("lane", lane)
         if not body.get("path"):
@@ -224,8 +217,6 @@ def route(a, stdin, lane, project=None):
         return "POST", "%s/%s" % (base, a.cmd), ({"note": a.note} if a.note else {})
     if a.cmd == "infra-approve":
         return "POST", base + "/infra-approve", {}
-    if a.cmd == "drive":
-        return "POST", base + "/drive", {"drive": a.drive}
     if a.cmd == "after-merge":
         return "POST", base + "/after-merge", {"items": _items(a.items), "reason": a.reason}
     if a.cmd == "close-unmet":

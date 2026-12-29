@@ -32,7 +32,7 @@ MAX_TRIES = 3
 LOCKED_STATES = ("done", "active")
 SECTION_FIELDS = ("title", "summary", "repo", "related_repos", "depends_on")
 CLEARABLE = ("devops", "stalled")  # the hub lets only a person clear helpmee
-AUTO_ONLY = {"answer", "clear-flag", "verify", "finish"}
+STARTED_ONLY = {"answer", "clear-flag", "verify", "finish"}
 RED = 3
 
 
@@ -96,7 +96,7 @@ def parser():
     f.add_argument("--text", help="what settled it")
     sub.add_parser("verify", help="manager: JSON check of the done jobs' PRs (merged, CI green, QA PASS where needed) "
                    "and each repo's latest default-branch CI; exit 0 all green, %d any red" % RED)
-    n = sub.add_parser("finish", help="manager: verify, then move the AUTO project to done with the proof (exit 2 on red)")
+    n = sub.add_parser("finish", help="manager: verify, then move the project to done with the proof (exit 2 on red)")
     n.add_argument("--proof-file", required=True)
     return p
 
@@ -170,12 +170,12 @@ def _run(argv, env, hub, out, gh):
     if args.action in ("change", "escalate", "answer"):
         say = with_proof(say, args)
     limited = role in MANAGERS and args.action in limits.ACTION_KEYS
-    if args.action in AUTO_ONLY or limited:
+    if args.action in STARTED_ONLY or limited:
         p = hub.get_project(pid)
         if role == "pm" and p.get("mode") != "managed":
             raise Refused("the project is not AI-managed")
-    if args.action in AUTO_ONLY and p.get("drive") != "auto":
-        raise Refused("`%s` is for AUTO projects; in PLAN drive the owner decides" % args.action)
+    if args.action in STARTED_ONLY and p.get("state") == "planning":
+        raise Refused("`%s` is for a started project; while it is in planning the owner decides" % args.action)
     if args.action == "show":
         p = hub.get_project(pid)
         p.pop("doc", None)
@@ -243,16 +243,16 @@ def _run(argv, env, hub, out, gh):
         s = next((s for s in p["sections"] if s["key"] == args.key), None)
         if s is None or s.get("state") != "failed":
             raise Refused("section %s is %s; only a failed section is retried" % (args.key, s and s.get("state")))
-        if p["drive"] == "auto" and (s.get("job") or {}).get("state") == "dead" and "helpmee" not in _flags(p, s):
+        old = _job_of(p, s)
+        if old.get("state") == "dead" and old.get("drive") != "plan" and "helpmee" not in (old.get("flags") or []):
             raise Refused("section %s's dead job is still in the hub's auto-retry; leave it" % args.key)
         tries = s.get("tries") or 0
         if tries >= MAX_TRIES:
             raise Refused("section %s has had %d tries; escalate instead" % (args.key, tries))
-        old = (s.get("job") or {}).get("id")
         hold_to_limits(hub, p, args.action, "section " + args.key, jid)
         hub.retry_project_section(pid, args.key)
         hub.add_project_change(pid, "note", say("retried section %s (job %s failed, try %d of %d): %s"
-                                                % (args.key, old, tries + 1, MAX_TRIES, args.text)), section_key=args.key)
+                                                % (args.key, old.get("id"), tries + 1, MAX_TRIES, args.text)), section_key=args.key)
         out.write("section %s retried\n" % args.key)
     elif args.action == "proofs":
         _own_job(hub.get_project(pid), args.job)
@@ -373,9 +373,10 @@ def start_fix_job(hub, p, args, flag_job, create, ordered=False):
         raise
 
 
-def _flags(p, section):
-    jid = (section.get("job") or {}).get("id")
-    return next((j.get("flags") or [] for j in p.get("jobs") or [] if j.get("id") == jid), [])
+def _job_of(p, section):
+    """The section's job with what the project's job list adds to it (flags, drive)."""
+    job = section.get("job") or {}
+    return dict(job, **next((j for j in p.get("jobs") or [] if j.get("id") == job.get("id")), {}))
 
 
 def _section_fields(s):
@@ -389,9 +390,9 @@ def _changed_sections(p, sections):
 
 
 def _manager_sections_ok(p, sections):
-    """The manager changes sections only under AUTO drive, and never a done or active one."""
-    if p.get("drive") != "auto":
-        raise Refused("the project is in PLAN drive: scope changes are the owner's; escalate instead")
+    """The manager changes sections only of a started project, and never a done or active one."""
+    if p.get("state") == "planning":
+        raise Refused("the project is in planning: scope changes are the owner's; escalate instead")
     new = {s.get("key"): s for s in sections if isinstance(s, dict)}
     for s in p["sections"]:
         if s.get("state") not in LOCKED_STATES:

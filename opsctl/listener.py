@@ -187,7 +187,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.efficiency = efficiency.saved(None)  # slow and repeating jobs, opsctl/listen/efficiency.py (saved)
         self.efficiency_next = 0  # its next hub read after an error; never with a hub before v3.114 (memory only)
         self.stuck_since = {}  # project id -> when it was first seen with nothing running (memory only)
-        self.project_plans = {}  # project id -> (its plan job, drive), from the project poll or an owner message (memory only)
+        self.project_plans = {}  # project id -> (its plan job, state), from the project poll or an owner message (memory only)
         self.project_next = 0  # next project poll (memory only)
         self.project_rows = {}  # project id -> (row_signature, time of its last full fetch) (memory only)
         self.mode_unread = {}  # project id -> (when _is_managed may read its mode again after a failed read, the wait) (memory only)

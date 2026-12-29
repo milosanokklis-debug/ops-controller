@@ -49,7 +49,7 @@ def parser():
         j.add_argument("--" + k)
     command("job", "one job: state, handoff, questions, flags, progress").add_argument("id")
     c = command("create", "a v3 draft job in the lane (then submit it)")
-    c.set_defaults(json=None, drive=None)
+    c.set_defaults(json=None)
     c.add_argument("--repo", help="owner/name; leave it out and the Qualifier picks the repos")
     c.add_argument("--title", required=True)
     c.add_argument("--prompt", required=True)

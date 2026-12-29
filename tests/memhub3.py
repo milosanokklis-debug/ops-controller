@@ -932,7 +932,7 @@ class DeviceHub:
         p = self.w.projects.get(j.get("project_id")) or {}
         by_limits = p.get("mode") == "managed" and p.get("state") == "active" and \
             ((p.get("limits") or {}).get("rules") or {}).get("approve") != "ask"
-        if j.get("drive") == "plan" or not (by_limits or self.w.self_approve):
+        if j.get("drive") == "plan" or p.get("state") == "planning" or not (by_limits or self.w.self_approve):
             _err(403, "forbidden")
         if j["state"] != "awaiting_approval":
             _err(409, "bad_state")

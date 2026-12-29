@@ -203,7 +203,7 @@ class _Turn:
     def __init__(self, claim, hub_turn, handle, sid, now, agent, project=None, resumed=False):
         self.id, self.kind, self.hub, self.h, self.sid = claim["turn_id"], claim.get("kind"), hub_turn, handle, sid
         self.agent = agent         # the definition it runs
-        self.resumed = resumed     # its claude process continued an earlier session
+        self.resumed = resumed
         self.project = project     # the project id of a project console's turn
         self.token = claim.get("token")
         self.paused_until = None   # set while the turn waits for the usage limit to reset

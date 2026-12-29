@@ -6,7 +6,7 @@ import os
 import unittest
 from unittest import mock
 
-from opsctl import cli, limits, projectcli, state
+from opsctl import cli, limits, owner_path, projectcli, state
 from opsctl.hub import CliHub, HubError
 from tests.fakes import FakeHubCli, tmpdir
 from tests.memhub3 import World
@@ -21,6 +21,8 @@ FIX = "Fix the failing date test in the parser"
 STANDING = "general-work"
 WHY = "the doc says so"
 PR = "https://github.com/o/main/pull/7"
+ASKS = {"--text": "Press login", "--why": "the token ended", "--tried": "a restart, twice", "--recommend": "log in today"}
+NOTE = "Press login\nWhy: the token ended\nTried: a restart, twice\nRecommendation: log in today"
 READS = ("job", "get_project", "board", "board_chat")
 SAME = object()
 
@@ -120,6 +122,11 @@ class PmCase(unittest.TestCase):
 
     def helpmees(self):
         return [(f["job_id"], f["reason"]) for f in self.w.flags if f["kind"] == "helpmee" and f["cleared_at"] is None]
+
+    def ask(self, *more, **parts):
+        """An escalation with its four parts; parts changes one, None leaves it out."""
+        said = {**ASKS, **{"--" + k: v for k, v in parts.items()}}
+        return ("escalate", *(x for k, v in said.items() if v is not None for x in (k, v)), *more)
 
     def boards(self):
         """(board, a job on it) for the project and the standing board."""
@@ -317,21 +324,27 @@ class PowersTest(PmCase):
     def test_escalate_sets_one_helpmee_on_the_event_job(self):
         for board, jid in ((self.pid, self.plan), (STANDING, self.event)):
             with self.subTest(board=board):
-                self.done("escalate", "--text", "Press login", "--why", "tried twice", board=board)
-                self.assertIn((jid, "PM: Press login"), self.helpmees())
-                self.assertEqual(self.log(board), ["manager: escalate: tried twice (Press login)"])
+                self.done(*self.ask(), board=board)
+                self.assertIn((jid, "PM: " + NOTE), self.helpmees())
+                (entry,) = self.log(board)
+                self.assertTrue(entry.startswith("manager: escalate: the token ended ("), entry)
+                for part in ASKS.values():
+                    self.assertIn(part, entry)
 
     def test_the_owner_is_reached_from_a_board_whose_jobs_are_all_done(self):
         self.w.jobs[self.event]["state"] = "done"
-        self.done("escalate", "--text", "Press login", "--why", "tried twice", board=STANDING)
-        self.assertEqual(self.helpmees(), [(self.event, "PM: Press login")])
+        self.done(*self.ask(), board=STANDING)
+        self.assertEqual(self.helpmees(), [(self.event, "PM: " + NOTE)])
 
-    def test_a_second_escalation_says_that_the_first_still_stands(self):
-        self.done("escalate", "--text", "Press login", "--why", "x")
-        out = self.done("escalate", "--text", "Pay the bill", "--why", "x")
-        self.assertIn("Press login", out)
+    def test_a_second_escalation_is_kept_for_when_the_first_is_answered(self):
+        self.done(*self.ask())
+        out = self.done(*self.ask(text="Pay the bill"))
+        self.assertIn("kept", out)
         self.assertEqual((len(self.helpmees()), len(self.log())), (1, 2))
-        self.assertEqual(self.writes().count("set_flag"), 1)
+        (item,) = owner_path.items(self.state).values()
+        self.assertEqual((item["job"], item["note"]), (self.plan, NOTE.replace("Press login", "Pay the bill")))
+        self.done(*self.ask(text="Pay the bill"))
+        self.assertEqual(len(owner_path.items(self.state)), 1)
 
 
 class ShowTest(PmCase):
@@ -825,7 +838,7 @@ class RefusalTest(PmCase):
 
     def test_an_action_without_a_reason(self):
         new_job = self.new_job()[:-2]
-        for argv in self.every_action(self.event) + [new_job, ("escalate", "--text", "x")]:
+        for argv in self.every_action(self.event) + [new_job, self.ask(why=None)]:
             for why in ((), ("--why", "  ")):
                 with self.subTest(action=argv[0], why=why):
                     self.assertIn("why", self.refused(*argv, *why, board=STANDING))
@@ -905,6 +918,110 @@ class ProjectCommandsTest(PmCase):
         for argv in (("answer", "--question", "q1", "--text", "x"), ("retry", "--key", "a", "--text", "x"),
                      ("escalate", "--text", "x"), ("change", "--kind", "note", "--text", "x")):
             self.assertEqual(self.project(*argv)[0], 2)
+
+
+class OwnerItems(PmCase):
+    """What waits for the PM because only the owner decides it: raised in its own form, never settled by the PM."""
+
+    def waiting(self, kind, text, jid=None):
+        return self.question(jid or self.job_, owner_path.mark(kind, text))
+
+    def setUp(self):
+        super().setUp()
+        self.job_ = self.on_board()
+
+    def kept(self, kind, text, args=None):
+        before = set(owner_path.items(self.state))
+        owner_path.keep(self.state, self.w.jobs[self.job_], kind, text, args)
+        (name,) = set(owner_path.items(self.state)) - before
+        return name
+
+    def raise_(self, ref, **kw):
+        return self.done(*self.ask("--job", self.job_, "--question", ref), board=STANDING, **kw)
+
+    def test_a_missing_part_is_refused(self):
+        for part in ("text", "why", "tried", "recommend"):
+            for value in (None, "  "):
+                with self.subTest(part=part, value=value):
+                    self.assertIn(part, self.refused(*self.ask(**{part: value}), board=STANDING))
+
+    def test_a_message_the_owner_would_see_cut_is_refused(self):
+        self.assertIn("shorten", self.refused(*self.ask(tried="x" * 1000), board=STANDING))
+
+    def test_a_run_the_listener_has_no_record_of_is_refused(self):
+        for started in (None, record("failed:y", STANDING, self.event)):
+            self.refused(*self.ask(), board=STANDING, started=started)
+
+    def test_the_owner_gets_the_question_itself_and_one_message(self):
+        for kind, text in (("infra", "HELPMEE (infra overrun): 9 USD"), ("sign-in", "Sign in to x.test"), ("confirm", "Press Pay on x.test"),
+                           ("new-repo", "NEW REPO o/new"), ("direction", "ART DIRECTION (round 1)"), ("question", "Which plan do we buy?")):
+            with self.subTest(kind=kind):
+                qid = self.waiting(kind, text)
+                self.raise_(qid)
+                q = next(q for q in self.w.questions if q["id"] == qid)
+                self.assertEqual((q["audience"], q["answer"]), ("owner", None))
+                self.assertEqual(q["text"], text if kind in ("sign-in", "confirm", "new-repo", "direction") else "%s\n\nPM: %s" % (text, NOTE))
+                self.assertEqual(self.helpmees(), [(self.job_, "PM: %s\n\n%s" % (NOTE, text))])
+                self.w._clear_flag(self.job_, "helpmee", "person:owner")
+
+    def test_the_owner_gets_the_button_with_the_message(self):
+        asked = []
+        self.hub.hub.ask_branch_repair = lambda jid, body: asked.append((jid, body))
+        for kind in ("branch-repair", "ref-delete"):
+            self.raise_(self.kept(kind, "Delete it", {"repo": "o/main", "why": "it holds a key"}))
+            self.assertEqual(asked.pop(), (self.job_, {"repo": "o/main", "why": "PM: %s\n\nit holds a key" % NOTE}))
+        self.raise_(self.kept("owner-step", "Buy a domain", {"title": "Buy a domain", "steps": "1. buy", "blocks": "x",
+                                                            "fingerprint": "buy"}))
+        self.assertEqual([t["steps"] for t in self.w.owner_todos], ["PM: %s\n\n1. buy" % NOTE])
+        self.raise_(self.kept("connection", "connection AWS: it is gone."))
+        self.assertEqual(self.helpmees(), [(self.job_, "connection AWS: it is gone.\n\nPM: " + NOTE)])
+        self.assertEqual(owner_path.items(self.state), {})
+
+    def test_behind_another_helpmee_the_message_is_kept_with_its_item(self):
+        self.w._set_flag(self.job_, "helpmee", "PM: which plan?", "device:d1")
+        qid, name = self.waiting("sign-in", "Sign in to x.test"), self.kept("helpmee", "the host is gone")
+        for ref in (qid, name):
+            self.assertIn("kept", self.raise_(ref))
+        items = owner_path.items(self.state)
+        self.assertEqual({r: (i["note"], i.get("question")) for r, i in items.items()}, {qid: (NOTE, qid), name: (NOTE, None)})
+        self.assertEqual(len(self.helpmees()), 1)
+
+    def test_a_run_for_an_item_names_it(self):
+        name = self.kept("helpmee", "the host is gone")
+        self.assertIn("--question", self.refused(*self.ask(), board=STANDING, event="owner:" + name))
+
+    def test_only_an_open_item_of_this_board(self):
+        plain, elsewhere = self.question(self.job_), self.on_board("hub-fixes")
+        other = self.waiting("sign-in", "Sign in", elsewhere)
+        owner_path.keep(self.state, self.w.jobs[elsewhere], "helpmee", "x")
+        (name,) = owner_path.items(self.state)
+        for jid, ref in ((self.job_, plain), (self.job_, "nope"), (self.job_, "../state"), (self.job_, other), (elsewhere, other),
+                         (self.job_, name), (elsewhere, name)):
+            with self.subTest(job=jid, ref=ref):
+                self.refused(*self.ask("--job", jid, "--question", ref), board=STANDING)
+
+    def answer(self, ref, text="Go on without it"):
+        return ("answer", "--job", self.job_, "--question", ref, "--text", text, "--why", WHY)
+
+    def test_the_pm_never_answers_what_only_the_owner_decides(self):
+        refs = [self.waiting(k, t) for k, t in (
+            ("infra", "HELPMEE (infra overrun): 9"), ("sign-in", "Open x"), ("confirm", "Press x"), ("new-repo", "o/new"),
+            ("direction", "ART DIRECTION (round 1)"), ("question", "Which API key do we use?"),
+            ("helpmee", projectcli.NOT_ACHIEVED + " x"))]
+        refs += [self.kept(k, "x " + k, {}) for k in ("branch-repair", "ref-delete", "connection")]
+        for ref in refs:
+            with self.subTest(ref=ref):
+                self.refused(*self.answer(ref, "yes, approved"), board=STANDING)
+        self.assertEqual(len(owner_path.items(self.state)), 3)
+
+    def test_the_pm_settles_what_is_not_the_owners(self):
+        qid, name = self.waiting("helpmee", "which parser do we take?"), self.kept("helpmee", "the test host is slow")
+        self.done(*self.answer(qid), board=STANDING)
+        self.assertEqual(self.w.questions[-1]["answer"], "Go on without it")
+        self.done(*self.answer(name), board=STANDING)
+        self.assertEqual(owner_path.items(self.state), {})
+        self.assertIn("progress", self.writes())
+        self.assertEqual(self.helpmees(), [])
 
 
 class HubCallsTest(unittest.TestCase):

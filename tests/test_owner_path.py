@@ -21,7 +21,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOC = os.path.join(ROOT, "docs", "hub", "pm.md")
 HEADING = "## Ways to the owner"
 OWNER_CALLS = {"add_owner_todo", "ask_branch_repair", "propose_project", "propose_efficiency", "_ask_owner", "_pm_helpmee",
-               "raise_question", "ask_for_the_pm"}
+               "raise_question", "ask_for_the_pm", "raise_to_owner"}
 
 
 def _constant(node):
@@ -506,6 +506,40 @@ class ListenerWays:
         self.w._clear_flag(self.jid, "helpmee", "person:owner")
         self.run_for(4000)
         self.assertEqual((len(self.helpmees()), self.items()), (2, {}))
+
+    def asks(self, ref):
+        self.act("escalate", "--job", self.jid, "--question", ref, "--text", "Pay it", "--why", "the trial ended",
+                 "--tried", "the free plan", "--recommend", "the small plan")
+
+    def test_what_the_pm_could_not_send_yet_goes_out_when_the_other_helpmee_clears(self):
+        name = self.keep()
+        self.run_for(120)
+        self.w._set_flag(self.jid, "helpmee", "PM: which host?", "device:d1")
+        self.asks(name)
+        self.end("pm")
+        self.restart_listener()
+        self.run_for(600)
+        self.assertEqual((len(self.helpmees()), self.kinds_of_pms().count("owner")), (1, 1))
+        self.w._clear_flag(self.jid, "helpmee", "person:owner")
+        self.run_for(120)
+        self.assertTrue(self.helpmees()[-1]["reason"].startswith("PM: Pay it\nWhy: the trial ended\nTried: the free plan\n"))
+        self.assertIn("the staging host is gone", self.helpmees()[-1]["reason"])
+        self.assertEqual((self.items(), self.kinds_of_pms().count("owner")), ({}, 1))
+
+    def test_a_kept_message_ends_with_its_question(self):
+        self.hub.ask(self.jid, owner_path.mark("sign-in", "Sign in to x.test"), audience="steven")
+        qid = self.w.questions[-1]["id"]
+        self.run_for(120)
+        self.w._set_flag(self.jid, "helpmee", "PM: which host?", "device:d1")
+        self.asks(qid)
+        self.end("pm")
+        self.assertEqual(list(self.items()), [qid])
+        q = next(q for q in self.w.questions if q["id"] == qid)
+        q.update(answer="not needed", answered_at="2026-01-01T00:00:00Z")
+        self.w._clear_flag(self.jid, "helpmee", "person:owner")
+        self.run_for(120)
+        self.assertEqual(self.items(), {})
+        self.assertFalse([f for f in self.helpmees() if "Pay it" in f["reason"]])
 
     def test_items_survive_a_restart_and_a_cancelled_jobs_item_is_dropped(self):
         name = self.keep()

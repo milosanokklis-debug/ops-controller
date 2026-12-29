@@ -99,6 +99,42 @@ Only you move an AUTO project to `done`, with proof.
 3. All green: `opsctl project finish --proof-file <file>` with PR links, CI results and the evidence per criterion.
 4. Red: one `opsctl pm new-job` per cause and a note with the red items.
 
+## Ways to the owner
+Only you raise something to the owner on your board. Every way an agent, the listener or the hub has to him is in this table;
+`tests/test_owner_path.py` fails when the code has one that is not. "You" is the PM.
+
+| Way | Where | On a board with a PM | Without a PM |
+|---|---|---|---|
+| A question of a Builder or Qualifier | `opsctl/jobcli.py` `_post_question` | You, then BigBossSteven, then you once more | BigBossSteven, or the owner for a Qualifier |
+| HELPMEE of BigBossSteven | `opsctl/jobcli.py` `_helpmee`, `_infra_helpmee` | You | The owner |
+| A HELPMEE flag by Devops | `opsctl/jobcli.py` `_flag` | You | The owner |
+| Image generation has no login | `opsctl/jobcli.py` `_imagegen` | You | The owner |
+| Art direction | `opsctl/jobcli.py` `_direction`, `_direction_failed` | You pass it on, only the owner picks | The owner |
+| A new repo | `opsctl/jobcli.py` `_post_question` | You pass it on, only the owner approves | The owner |
+| A step only the owner can do | `opsctl/jobcli.py` `_owner_step` | You | A to-do for the owner |
+| Branch repair, ref deletion, credential | `opsctl/jobcli.py` `_ask_branch_repair`, `_ask_ref_delete`, `_ask_credential` | You pass it on, only the owner approves | The owner |
+| Browser sign-in or confirmation | `opsctl/browser_session.py` `_ask` | You pass it on, only the owner answers | The owner |
+| A question that is the owner's, or that BigBossSteven could not answer | `opsctl/listen/aux_agents.py` `_escalate` | You | The owner |
+| A flag Devops could not clear | `opsctl/listen/aux_agents.py` `_devops` | You | The owner |
+| A held job nobody finishes | `opsctl/listen/recover.py` `_ask_owner`, `_unheld`, `_held_to_owner` | You | The owner |
+| No QA Kevin verdict | `opsctl/listen/qa_watch.py` `_qa_job` | You | The owner |
+| A gate, after-merge items, drops the hub refused | `opsctl/listen/ci_watch.py` `_gate_holds`, `_after_merge_resume`, `_ask_about_drops` | You | The owner |
+| A kit update that fails after a Devops fix | `opsctl/updater.py` `board` | You | The owner |
+| Your own HELPMEE | `opsctl/pmcli.py` `_escalate` | The owner | No PM runs |
+| Your board's limit is reached | `opsctl/projectcli.py` `hold_to_limits` | The owner, once | The owner, once |
+| The system notice: you cannot run, or a problem came back | `opsctl/listen/board_pm.py` `_pm_helpmee`, `_pm_capped`, `_pm_start` | The owner, one notice per board | No PM runs |
+| A classic project's manager escalates or is at its limit | `opsctl/projectcli.py` `_run`, `opsctl/listen/project_manager.py` `_manager_capped` | Does not run | The owner |
+| Expired Claude login | `opsctl/listen/login.py` `_login_ask` | The owner, the system's one notice: you cannot run either | The owner |
+| Project proposal of the Hub Improver | `opsctl/jobcli.py` `_propose_project` | The owner's approval | The owner's approval |
+| Efficiency proposal | `opsctl/pmcli.py` `_propose` | The PM of the board that gets it | No PM runs |
+| The watchdog's flag | `opsctl/watchdog.py` `run` | Never the owner: a stalled or devops flag | The same |
+| Hub: auto-retry gave up | ops-hub `src/projects.ts` | You, as `dead:<job>` | The owner |
+| Hub: a branch repair or deletion failed | ops-hub `src/routes/branch-repairs.ts` | You, as a devops flag | The owner |
+| Hub: Job dead push | ops-hub `src/loops/ops.ts` | You, as `dead:<job>` | A push |
+| Hub: Approval of a job, a plan or a proposal | the site's buttons | The owner, as before | The owner |
+| Hub: PC offline, daily summary, usage limit, check-in and calendar pushes | ops-hub `src/loops/` | The owner, a notice and no question | The same |
+| The lane console sends a connection's sign-in step | ops-hub `src/routes/connections.ts` | The owner asked for it there | The same |
+
 ## Escalate
 `opsctl pm escalate --text "<what the owner must do and your recommendation>" --why "<what you tried>"` sets one HELPMEE.
 For: what the limits keep for the owner, a login, a physical step, a product decision nothing settles, the hub's limit on new

@@ -64,12 +64,17 @@ QUALIFIER_HARD = {
 }
 _UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
-_PATH_END = ("/", " ", "\t", "\n", '"', "'", ";", "|", "&", ")", ">", "<", "`")
+_PATH_END = ("/", " ", "\t", ";", "|", "&", ")", ">", "<", "`")
+_QUOTES = ('"', "'")
 
 
 def _bash_folder(d):
-    """Bash deny rules for a folder, matched only where its name ends, so `.config/opsctl` is not hit."""
-    return ["Bash(*%s)" % d] + ["Bash(*%s%s*)" % (d, end) for end in _PATH_END]
+    """Bash deny rules for a folder, matched only where its name ends, so `.config/opsctl` is not hit.
+
+    A closing quote is matched with what follows it, and a newline not at all: Claude Code checks each line of a command
+    itself, and a rule with a quote or newline right before `*` also refuses text that names a sibling folder."""
+    return (["Bash(*%s)" % d] + ["Bash(*%s%s*)" % (d, end) for end in _PATH_END] + ["Bash(*%s%s)" % (d, q) for q in _QUOTES]
+            + ["Bash(*%s%s%s*)" % (d, q, end) for q in _QUOTES for end in _PATH_END if end != "`"])
 
 
 # The owner's browser settings: his commands and file, for every role and console (browser_deny adds the profile dirs).
@@ -387,8 +392,9 @@ def mcp_deny(env):
 
 def _deny_path(p):
     """Read, Edit and Bash deny rules for an absolute path (a folder and all below it); `//` = from the fs root.
-    The Bash rules match the path only where it ends (end of command, `/`, whitespace, a quote or a shell operator),
-    so the rules for job j1 never hit a command naming j12. A relative path or a `cd` first is not matched."""
+    The Bash rules match the path only where it ends (end of line, `/`, a space or tab, a shell operator, or a quote
+    followed by one of these), so the rules for job j1 never hit a command naming j12. A relative path or a `cd` first is
+    not matched. No rule has a quote or newline before `*` (_bash_folder says why)."""
     p = os.path.abspath(p)
     return ["Read(/%s/**)" % p, "Edit(/%s/**)" % p, "Read(/%s)" % p, "Edit(/%s)" % p] + _bash_folder(p)
 

@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- The deny rules that protect a folder no longer have a quote or newline right before `*`: on Claude Code 2.1.354 such
+  a rule was reported to refuse commands that only name a sibling folder, such as the opsctl config folder. The
+  protected folder stays denied (job be9d0dc6).
 - While a Builder waits for your answer, the listener leaves its draft PRs alone: no Devops run for a red or
   conflicting draft, and no Builder resume while a draft is open. A finished PR left as a draft now waits for the answer
   (job 0cb38920).

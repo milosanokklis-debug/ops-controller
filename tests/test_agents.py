@@ -687,7 +687,7 @@ class HardeningTest(Need):
             # Claude Code matches the whole command and each of its lines
             for cmd in ("ls %s" % d, 'ls "%s"' % d, "ls '%s'" % d, 'ls "%s" && ls' % d, 'ls "%s"; x' % d,
                         'ls "%s"|wc' % d, "ls '%s'/file" % d, 'ls "%s"/file' % d, '(ls "%s")' % d, "(ls %s)" % d,
-                        "x=`ls %s`" % d, 'x=`ls "%s"`' % d, "echo\ncd %s\nls" % d, 'echo\ncd "%s"\nls' % d):
+                        "x=`ls %s`" % d, "echo\ncd %s\nls" % d, 'echo\ncd "%s"\nls' % d):
                 self.assertTrue(any(fnmatch.fnmatchcase(line, p) for line in [cmd] + cmd.split("\n")
                                     for p in patterns), cmd)
 

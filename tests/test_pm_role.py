@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 
-from opsctl import agents, pmcli, runs, workspace
+from opsctl import agents, pmcli, runs, state, workspace
 from tests.fakes import FakeHandle
 from tests.test_listener import Case, T0
 
@@ -151,6 +151,14 @@ class PmRunsTest(Case):
         self.assertIsNotNone(self.start("j2", "general-personal", "pm:question:q2"))
         self.assertEqual([e["OPSCTL_BOARD_ID"] for _, e in self.launcher.launched],
                          ["general-personal", "p1", "general-personal"])
+
+    def test_the_record_of_a_run_is_on_disk_when_the_launch_returns(self):
+        """opsctl pm reads it, and a fast run may call that before the listener's tick ends."""
+        self.L._launch_aux("j1", "pm", job(), T0, "pm:message:7", "x", problem="j1:message")
+        saved = state.load(self.sd)["listener"]["aux"]["j1:pm"]
+        self.assertEqual((saved["role"], saved["pid"], saved["key"], saved["board"], saved["job_id"], saved["problem"]),
+                         ("pm", 100, "pm:message:7", "general-personal", "j1", "j1:message"))
+        self.assertEqual(saved["session_id"], self.L.aux["j1:pm"]["session_id"])
 
     def test_it_runs_from_the_table_in_the_pm_role(self):
         self.start("j1", "general-personal", "pm:question:q1")

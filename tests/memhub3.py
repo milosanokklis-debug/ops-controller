@@ -1161,7 +1161,7 @@ class DeviceHub:
                              "job_id": None, "section_key": None})
         return self.w.project_view(p)
 
-    def create_project_job(self, pid, title, prompt, key, repo=None, related_repos=None):
+    def create_project_job(self, pid, title, prompt, key, repo=None, related_repos=None, priority=2):
         self._log("create_project_job", pid, key)
         p = self._project(pid)
         mine = [j for j in self.w.jobs.values() if j.get("project_id") == pid and j.get("project_role") == "change"]
@@ -1171,7 +1171,7 @@ class DeviceHub:
         if key.startswith("pm:") and sum(1 for j in mine if (j.get("idempotency_key") or "").startswith("pm:")) >= 3:
             _err(429, "manager_limit")
         jid = self.w.create_job(self.lane, repo or (p["repos"] or [""])[0], title, prompt, state="qualifying", drive=p["drive"],
-                                idempotency_key=key, project_id=pid, project_role="change", related_repos=list(related_repos or []))
+                                idempotency_key=key, project_id=pid, project_role="change", priority=priority, related_repos=list(related_repos or []))
         p["changes"].append({"kind": "job", "text": "job %s started: %s" % (jid, title), "job_id": jid, "section_key": None})
         return self.w.view(self.w.jobs[jid])
 

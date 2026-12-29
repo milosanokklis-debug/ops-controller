@@ -42,7 +42,7 @@ class FastCase(Case):
             [job] = self.normal_jobs()
             self.assertIn(job["id"], text)
         self.assertEqual(job["idempotency_key"], "pm:fast-fix-%s-fix-ci" % self.jid[:8])
-        self.assertEqual(job["repo"], "me/app")
+        self.assertEqual((job["repo"], job["priority"]), ("me/app", 1))
         self.assertIn("CI is red on every branch", job["prompt"])
         for n in names:
             self.assertIn(n, job["prompt"])

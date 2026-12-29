@@ -231,7 +231,7 @@ class LaneTest(Case):
         self.leftover()
         state.update(self.sd, listener={"lane": "personal"})
         self.clean()
-        self.assertEqual([b["path"] for b in bodies], ["."])
+        self.assertEqual([(b["path"], b["priority"]) for b in bodies], [(".", 2)])
         self.assertEqual(len([j for j in self.w.jobs.values() if j["title"] == "cleaner: could not clean"]), 1)
 
     def test_board_job_falls_back_to_the_settings_lane(self):

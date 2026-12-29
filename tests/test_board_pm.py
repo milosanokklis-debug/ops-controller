@@ -1086,7 +1086,7 @@ class PlanDrive(ManagedProject, PmCase):
         prompt = os.path.join(self.sd, "prompt.md")
         with open(prompt, "w") as f:
             f.write("Add a login page.")
-        self.act("new-job", "--fault", "question:" + qid, "--title", "Login", "--prompt-file", prompt, "--why", "the goal needs it")
+        self.act("new-job", "--fault", "question:" + qid, "--title", "Login", "--priority", "1", "--prompt-file", prompt, "--why", "the goal needs it")
         new = next(j for j in self.w.jobs.values() if j["title"] == "Login")
         self.assertEqual((new["state"], new["drive"]), ("qualifying", "plan"))
         new["state"] = "awaiting_approval"

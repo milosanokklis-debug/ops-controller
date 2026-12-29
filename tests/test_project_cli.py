@@ -69,13 +69,31 @@ class ProjectCli(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertEqual((self.doc(), self.w.projects[self.pid]["doc_version"]), ("# Plan", 2))
         self.assertEqual(self.w.projects[self.other]["doc"], "other")
-        secs = [{"key": "a", "title": "A", "summary": "do a", "repo": "o/main"}]
+        secs = [{"key": "a", "title": "A", "summary": "do a", "repo": "o/main", "priority": 2}]
         rc, out = self.run_("qualifier", self.plan, "put-sections", "--file", self.file(json.dumps(secs)), *EST)
         self.assertEqual(rc, 0, out)
         self.assertEqual([s["key"] for s in self.w.projects[self.pid]["sections"]], ["a"])
 
+    def test_a_new_section_needs_a_priority_and_a_stored_one_keeps_its_own(self):
+        put = lambda *secs: self.run_("qualifier", self.plan, "put-sections", "--file", self.file(json.dumps(secs)), *EST)
+        a, b = ({"key": k, "title": k, "summary": "do " + k, "repo": "o/main"} for k in "ab")
+        for bad in (a, dict(a, priority=4), dict(a, priority="1")):
+            rc, out = put(bad)
+            self.assertEqual((rc, self.w.projects[self.pid]["sections"]), (2, []), out)
+            self.assertIn("section a", out)
+            self.assertIn("0 critical", out)
+        self.assertEqual(put(dict(a, priority=1))[0], 0)
+        self.assertEqual(put(dict(a, summary="more"), dict(b, priority=3))[0], 0)
+        self.assertEqual([(s["summary"], s["priority"]) for s in self.w.projects[self.pid]["sections"]], [("more", 1), ("do b", 3)])
+
+    def test_manager_new_job_without_a_priority_prints_the_rule_and_starts_nothing(self):
+        before = len(self.w.jobs)
+        rc, out = self.run_("manager", self.plan, "new-job", "--fault", "f", "--title", "t", "--prompt-file", self.file("p"))
+        self.assertEqual((rc, len(self.w.jobs)), (2, before))
+        self.assertIn("0 critical", out)
+
     def test_put_sections_requires_the_whole_projects_estimate_and_sends_it(self):
-        secs = json.dumps([{"key": "a", "title": "A", "summary": "do a", "repo": "o/main"}])
+        secs = json.dumps([{"key": "a", "title": "A", "summary": "do a", "repo": "o/main", "priority": 2}])
         for extra in ((), ("--estimate", "M"), ("--estimate-reason", "x"), ("--estimate", "XXL", "--estimate-reason", "x")):
             rc, out = self.run_("qualifier", self.plan, "put-sections", "--file", self.file(secs), *extra)
             self.assertEqual(rc, 2, (extra, out))
@@ -88,7 +106,7 @@ class ProjectCli(unittest.TestCase):
 
     def test_put_sections_on_an_old_hub_retries_without_the_estimate_with_a_note(self):
         self.w.estimates = False
-        secs = json.dumps([{"key": "a", "title": "A", "summary": "do a", "repo": "o/main"}])
+        secs = json.dumps([{"key": "a", "title": "A", "summary": "do a", "repo": "o/main", "priority": 2}])
         rc, out = self.run_("qualifier", self.plan, "put-sections", "--file", self.file(secs), *EST)
         self.assertEqual(rc, 0, out)
         self.assertIn("does not take the estimate", out)
@@ -218,20 +236,20 @@ class ProjectCli(unittest.TestCase):
         rc, out = self.run_("manager", self.plan, "put-sections", "--file", self.file(json.dumps(cur[1:])), *EST)
         self.assertEqual(rc, 2, out)
         self.assertNotIn("put_project_sections", [c[0] for c in self.hub.calls])
-        fixed = [cur[0], dict(cur[1], summary="better"), {"key": "c", "title": "c", "summary": "c", "repo": "o/main"}]
+        fixed = [cur[0], dict(cur[1], summary="better"), {"key": "c", "title": "c", "summary": "c", "repo": "o/main", "priority": 1}]
         rc, out = self.run_("manager", self.plan, "put-sections", "--file", self.file(json.dumps(fixed)), *EST)
         self.assertEqual(rc, 0, out)
         self.assertEqual([s["key"] for s in self.w.projects[self.pid]["sections"]], ["a", "b", "c"])
 
     def test_manager_new_job_uses_the_pm_fault_key_and_posts_a_manager_change(self):
         jid = self.failed_section("a", 3)
-        rc, out = self.run_("manager", self.plan, "new-job", "--fault", "failed:%s" % jid, "--title", "Fix a",
+        rc, out = self.run_("manager", self.plan, "new-job", "--fault", "failed:%s" % jid, "--title", "Fix a", "--priority", "1",
                             "--prompt-file", self.file("fix the failing test"), "--repo", "o/main",
                             "--related-repo", "o/side")
         self.assertEqual(rc, 0, out)
         made = [j for j in self.w.jobs.values() if j.get("idempotency_key") == "pm:failed:%s" % jid]
         self.assertEqual(len(made), 1)
-        self.assertEqual((made[0]["prompt"], made[0]["related_repos"]), ("fix the failing test", ["o/side"]))
+        self.assertEqual((made[0]["prompt"], made[0]["related_repos"], made[0]["priority"]), ("fix the failing test", ["o/side"], 1))
         ch = self.w.projects[self.pid]["changes"][-1]
         self.assertTrue(ch["text"].startswith("manager: "), ch)
         self.assertIn(made[0]["id"], ch["text"])
@@ -248,7 +266,7 @@ class ProjectCli(unittest.TestCase):
     def test_manager_new_job_at_the_hub_limit_is_refused_with_escalate_advice(self):
         for n in range(3):
             self.hub.create_project_job(self.pid, "t", "p", "pm:x%d" % n)
-        rc, out = self.run_("manager", self.plan, "new-job", "--fault", "stuck:x", "--title", "t", "--prompt-file", self.file("p"))
+        rc, out = self.run_("manager", self.plan, "new-job", "--fault", "stuck:x", "--title", "t", "--priority", "2", "--prompt-file", self.file("p"))
         self.assertEqual(rc, 2, out)
         self.assertIn("manager_limit", out)
         self.assertIn("escalate", out)
@@ -290,7 +308,7 @@ class ProjectCli(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.w.projects[self.pid]["changes"][-1]["text"], "manager: doc updated after drift")
         for role, job in (("scribe", self.plan), ("qualifier", self.plan), ("manager", self.section), ("manager", self.change)):
-            rc, out = self.run_(role, job, "new-job", "--fault", "f", "--title", "t", "--prompt-file", self.file("p"))
+            rc, out = self.run_(role, job, "new-job", "--fault", "f", "--title", "t", "--priority", "2", "--prompt-file", self.file("p"))
             self.assertEqual(rc, 2, (role, out))
             self.assertEqual(self.run_(role, job, "escalate", "--text", "x")[0], 2, role)
         self.assertNotIn("create_project_job", [c[0] for c in self.hub.calls])

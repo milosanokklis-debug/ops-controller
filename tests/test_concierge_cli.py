@@ -57,12 +57,18 @@ class TestCommands(Case):
                     self.assertEqual(self.hub.calls, [(TOKEN, method, "/concierge/lanes/%s%s" % (lane, path), body)])
 
     def test_create_drafts_in_the_named_lane(self):
-        rc, _ = self.run_cli("create", "--lane", "work", "--repo", "o/r", "--title", "T", "--prompt", "P")
+        rc, _ = self.run_cli("create", "--lane", "work", "--repo", "o/r", "--title", "T", "--prompt", "P", "--priority", "1")
         self.assertEqual(rc, 0)
         _, method, path, body = self.hub.calls[0]
         self.assertEqual((method, path), ("POST", "/concierge/lanes/work/jobs"))
-        self.assertEqual((body["lane"], body["repo"], body["title"], body["flow"]), ("work", "o/r", "T", "v3"))
+        self.assertEqual((body["lane"], body["repo"], body["title"], body["flow"], body["priority"]),
+                         ("work", "o/r", "T", "v3", 1))
         self.assertTrue(body["idempotency_key"])
+
+    def test_create_without_a_priority_prints_the_rule_and_sends_nothing(self):
+        rc, out = self.run_cli("create", "--lane", "work", "--title", "T", "--prompt", "P")
+        self.assertEqual((rc, self.hub.calls), (2, []))
+        self.assertIn("0 critical", out)
 
     def test_refuses_an_unknown_or_missing_lane_and_sends_nothing(self):
         for argv in (("jobs", "--lane", "concierge"), ("jobs",), ("relay", "--lane", "all", "--text", "x")):
@@ -74,7 +80,7 @@ class TestCommands(Case):
         for cmd in ("infra-approve", "drive", "flag", "clear", "project", "allow-merge", "audit-run"):
             with self.subTest(cmd):
                 self.assertEqual(self.run_cli(cmd, "j-1", "--lane", "work")[0], 2)
-        self.assertEqual(self.run_cli("create", "--lane", "work", "--title", "T", "--prompt", "P", "--drive", "auto")[0], 2)
+        self.assertEqual(self.run_cli("create", "--lane", "work", "--title", "T", "--prompt", "P", "--priority", "2", "--drive", "auto")[0], 2)
         self.assertEqual(self.hub.calls, [])
 
     def test_needs_the_turn_token_and_hides_it_from_the_hub_cli(self):

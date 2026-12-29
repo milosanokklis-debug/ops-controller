@@ -108,15 +108,16 @@ class PmCase(unittest.TestCase):
             f.write(text)
         return path
 
-    def new_job(self, prompt=FIX, *more, title="Fix the parser", fault="failed:x"):
-        return ("new-job", "--fault", fault, "--title", title, "--prompt-file", self.file(prompt), "--why", WHY, *more)
+    def new_job(self, prompt=FIX, *more, title="Fix the parser", fault="failed:x", priority=2):
+        return ("new-job", "--fault", fault, "--title", title, "--prompt-file", self.file(prompt), "--priority", str(priority),
+                "--why", WHY, *more)
 
     def said(self, board, text="Do it"):
         """The event of the run an owner message on this board starts."""
         return "message:%d" % self.w.owner_message(board, text)
 
     def order(self, prompt=FIX, *more, title="Fix the parser"):
-        return ("new-job", "--title", title, "--prompt-file", self.file(prompt), "--why", WHY, *more)
+        return ("new-job", "--title", title, "--prompt-file", self.file(prompt), "--priority", "2", "--why", WHY, *more)
 
     def helpmees(self):
         return [(f["job_id"], f["reason"]) for f in self.w.flags if f["kind"] == "helpmee" and f["cleared_at"] is None]
@@ -262,14 +263,32 @@ class PowersTest(PmCase):
         jid = self.done(*self.new_job(), board=STANDING).split()[-1]
         self.assertIsNone(self.w.jobs[jid]["repo"])
 
-    def test_a_hub_boards_new_job_gets_the_priority_that_puts_it_there(self):
-        hub = Recorder(self.w.device("d2", "hub"))
-        for board in ("hub-fixes", "agent-improvement", "general-hub"):
+    def test_new_job_sends_the_priority_the_pm_chose(self):
+        for board in (self.pid, STANDING):
+            for level in (0, 1, 3):
+                with self.subTest(board=board, level=level):
+                    jid = self.done(*self.new_job(fault="f%d" % level, priority=level), board=board).split()[-1]
+                    self.assertEqual(self.w.jobs[jid]["priority"], level)
+
+    def test_new_job_without_a_priority_prints_the_rule_and_starts_nothing(self):
+        argv = [a for a in self.new_job() if a not in ("--priority", "2")]
+        for board in (self.pid, STANDING):
             with self.subTest(board=board):
-                self.hub = hub
-                event = self.w.create_job("hub", "o/main", "Fix", "p", board_id=board, state="building")
-                jid = self.done(*self.new_job(), board=board, job=event).split()[-1]
-                self.assertEqual(self.w.jobs[jid]["board_id"], board)
+                self.assertIn("0 critical", self.refused(*argv, board=board))
+
+    def test_a_hub_boards_new_job_takes_only_a_priority_that_lands_on_it(self):
+        hub = Recorder(self.w.device("d2", "hub"))
+        for board, takes in (("hub-fixes", (0, 1)), ("agent-improvement", (3,)), ("general-hub", (2,))):
+            event = self.w.create_job("hub", "o/main", "Fix", "p", board_id=board, state="building")
+            for level in range(4):
+                with self.subTest(board=board, level=level):
+                    self.hub = hub
+                    argv = self.new_job(fault="f%d" % level, priority=level)
+                    if level in takes:
+                        job = self.w.jobs[self.done(*argv, board=board, job=event).split()[-1]]
+                        self.assertEqual((job["board_id"], job["priority"]), (board, level))
+                    else:
+                        self.assertIn(" or ".join(map(str, takes)), self.refused(*argv, board=board, job=event))
 
     def test_a_draft_of_the_same_fault_is_submitted_whatever_its_new_title(self):
         submit = self.hub.submit_job
@@ -688,7 +707,7 @@ class RunIdentityTest(PmCase):
         item = str(self.w.board_memory[-1]["id"])
         return [argv + ("--why", WHY) for argv in (
             ("reply", "--text-file", self.file("Yes")), ("priority", "--job", jid, "--to", "0"),
-            ("new-job", "--title", "Fix the parser", "--prompt-file", self.file(FIX)), ("cancel", "--job", jid),
+            ("new-job", "--title", "Fix the parser", "--prompt-file", self.file(FIX), "--priority", "2"), ("cancel", "--job", jid),
             ("remember", "--kind", "open", "--text", "x", "--replaces", item), ("forget", "--id", item))]
 
     def job_of(self, board):
@@ -1040,7 +1059,7 @@ class EfficiencyTest(PmCase):
 
     def test_accept_names_the_fix_job(self):
         event = self.proposed()
-        self.done(*self.new_job(fault="proposal:e1"), board="agent-improvement", job=event)
+        self.done(*self.new_job(fault="proposal:e1", priority=3), board="agent-improvement", job=event)
         fix = next(j["id"] for j in self.w.jobs.values() if j["title"] == "Fix the parser")
         self.done(*self.decide("--accept", "--fix-job", fix), board="agent-improvement", job=event)
         self.assertEqual((self.w.proposals[0]["state"], self.w.proposals[0]["fix_job_id"]), ("accepted", fix))

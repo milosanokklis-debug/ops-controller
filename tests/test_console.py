@@ -1465,7 +1465,7 @@ class TestProjectTerminals(Case):
                         return 201, {"id": "j-1", "project_id": env["OPS_CONSOLE_PROJECT"], "project_role": "change"}
                 return T()
         out = io.StringIO()
-        rc = console_cli.main(["create", "--title", "T", "--prompt", "P", "--repo", "o/r"], env=env, out=out, hub=Hub)
+        rc = console_cli.main(["create", "--priority", "2", "--title", "T", "--prompt", "P", "--repo", "o/r"], env=env, out=out, hub=Hub)
         self.assertEqual(rc, 0, out.getvalue())
         token, method, path, body = sent[0]
         self.assertEqual((token, method, path), (self.t7.held["token"], "POST", "/console/jobs"))

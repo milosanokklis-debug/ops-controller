@@ -254,6 +254,48 @@ class TestConciergeReplies(unittest.TestCase):
         self.assertRegex(section, r"(?i)no markdown, code, links or ids")
 
 
+class PriorityRuleTest(unittest.TestCase):
+    """The rule for a new job's priority stands in full in one doc page; the agents that create jobs name the flag and it."""
+    LEVELS = ("0 critical: the hub or a lane is down, a security hole, data loss, wrong live data",
+              "1 important: an important fix, or something that blocks other work",
+              "2 normal",
+              "3 nice to have")
+
+    def read(self, *path):
+        with open(os.path.join(ROOT, *path)) as f:
+            return " ".join(f.read().split())
+
+    def test_the_guide_holds_the_rule_in_the_words_the_commands_print(self):
+        from opsctl import priorities
+        guide = self.read("docs", "hub", "guide.md")
+        for level in self.LEVELS:
+            self.assertIn(level, guide)
+            self.assertIn(level, priorities.RULE)
+        self.assertIn("A priority the owner sets always wins", guide)
+
+    def test_no_agent_file_repeats_the_whole_rule(self):
+        for name in sorted(os.listdir(os.path.join(ROOT, "agents"))):
+            if name.endswith(".md"):
+                self.assertNotIn(self.LEVELS[0], self.read("agents", name), name)
+
+    def test_each_agent_that_creates_jobs_names_the_flag_and_the_rule(self):
+        for name in ("lane-console", "concierge-console", "project-console", "project-manager"):
+            with self.subTest(name):
+                text = self.read("agents", name + ".md")
+                self.assertIn("--priority <0-3>", text)
+                self.assertIn("`opsctl docs guide`", text)
+
+    def test_the_planners_give_each_section_a_priority(self):
+        for path in (("agents", "project-planner.md"), ("docs", "hub", "planner.md")):
+            with self.subTest(path[-1]):
+                text = self.read(*path)
+                self.assertIn("`priority`", text)
+                self.assertIn("`opsctl docs guide`", text)
+
+    def test_the_pms_page_names_the_flag(self):
+        self.assertIn("--priority <0-3>", self.read("docs", "hub", "pm.md"))
+
+
 if __name__ == "__main__":
     unittest.main()
 

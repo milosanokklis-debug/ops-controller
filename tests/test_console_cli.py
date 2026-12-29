@@ -114,57 +114,57 @@ class TestRoutes(Case):
                 self.assertEqual(json.loads(out), {"ok": True, "path": path})
 
     def test_AC_5_1_create_sends_a_full_v3_job_input(self):
-        rc, _ = self.run_cli("create", "--repo", "me/app", "--title", "Fix it", "--prompt", "Do the thing")
+        rc, _ = self.run_cli("create", "--priority", "2", "--repo", "me/app", "--title", "Fix it", "--prompt", "Do the thing")
         self.assertEqual(rc, 0)
         tok, method, path, body = self.hub.calls[-1]
         self.assertEqual((tok, method, path), (TOKEN, "POST", "/console/jobs"))
         key = body.pop("idempotency_key")
         self.assertTrue(key.startswith("console-personal-"), key)
         self.assertEqual(body, {"flow": "v3", "lane": "personal", "repo": "me/app", "path": ".", "title": "Fix it",
-                                "prompt": "Do the thing"})
-        rc, _ = self.run_cli("create", "--repo", "me/app", "--title", "Fix it", "--prompt", "Do the thing")
+                                "prompt": "Do the thing", "priority": 2})
+        rc, _ = self.run_cli("create", "--priority", "2", "--repo", "me/app", "--title", "Fix it", "--prompt", "Do the thing")
         self.assertEqual(self.hub.calls[-1][3]["idempotency_key"], key)  # a retry makes no second draft
-        self.run_cli("create", "--repo", "me/app", "--title", "Fix it", "--prompt", "Do another thing")
+        self.run_cli("create", "--priority", "2", "--repo", "me/app", "--title", "Fix it", "--prompt", "Do another thing")
         self.assertNotEqual(self.hub.calls[-1][3]["idempotency_key"], key)
 
     def test_AC_5_1_create_takes_the_lane_from_env(self):
         env = {"PATH": "/bin", "OPS_CONSOLE_TOKEN": TOKEN, "OPS_CONSOLE_LANE": "work"}
-        rc, _ = self.run_cli("create", "--repo", "me/app", "--title", "T", "--prompt", "P", env=env)
+        rc, _ = self.run_cli("create", "--priority", "2", "--repo", "me/app", "--title", "T", "--prompt", "P", env=env)
         self.assertEqual(rc, 0)
         self.assertEqual(self.hub.calls[-1][3]["lane"], "work")
         self.assertTrue(self.hub.calls[-1][3]["idempotency_key"].startswith("console-work-"))
 
     def test_AC_5_1_create_without_a_lane_is_refused(self):
-        rc, _ = self.run_cli("create", "--repo", "me/app", "--title", "T", "--prompt", "P",
+        rc, _ = self.run_cli("create", "--priority", "2", "--repo", "me/app", "--title", "T", "--prompt", "P",
                              env={"PATH": "/bin", "OPS_CONSOLE_TOKEN": TOKEN})
         self.assertEqual(rc, 2)
         self.assertEqual(self.hub.calls, [])
 
     def test_AC_5_1_create_json_gets_the_defaults_and_keeps_its_own(self):
-        rc, _ = self.run_cli("create", "--json", '{"repo": "me/app", "title": "T", "prompt": "P", "path": "web"}')
+        rc, _ = self.run_cli("create", "--json", '{"repo": "me/app", "title": "T", "prompt": "P", "path": "web", "priority": 1}')
         self.assertEqual(rc, 0)
         body = self.hub.calls[-1][3]
-        self.assertEqual((body["flow"], body["lane"], body["path"]), ("v3", "personal", "web"))
+        self.assertEqual((body["flow"], body["lane"], body["path"], body["priority"]), ("v3", "personal", "web", 1))
         self.assertTrue(body["idempotency_key"].startswith("console-personal-"))
-        rc, _ = self.run_cli("create", "--json", '{"repo": "me/app", "title": "T", "prompt": "P", "lane": "work"}')
+        rc, _ = self.run_cli("create", "--json", '{"repo": "me/app", "title": "T", "prompt": "P", "lane": "work", "priority": 2}')
         self.assertEqual(rc, 2)  # another lane: refused here, nothing sent
         self.assertEqual(len(self.hub.calls), 1)
 
     def test_create_without_a_repo_leaves_it_to_the_qualifier(self):
-        rc, out = self.run_cli("create", "--title", "T", "--prompt", "P")
+        rc, out = self.run_cli("create", "--priority", "2", "--title", "T", "--prompt", "P")
         self.assertEqual(rc, 0, out)
         body = self.hub.calls[-1][3]
         self.assertNotIn("repo", body)
         self.assertEqual((body["title"], body["prompt"], body["flow"]), ("T", "P", "v3"))
 
     def test_create_related_without_a_repo_is_refused(self):
-        rc, out = self.run_cli("create", "--title", "T", "--prompt", "P", "--related", "me/lib")
+        rc, out = self.run_cli("create", "--priority", "2", "--title", "T", "--prompt", "P", "--related", "me/lib")
         self.assertEqual(rc, 2)
         self.assertIn("--related needs --repo", out)
         self.assertEqual(self.hub.calls, [])
 
     def test_AC_5_1_create_related_repos_and_path(self):
-        rc, _ = self.run_cli("create", "--repo", "me/app", "--title", "T", "--prompt", "P", "--related", "me/lib",
+        rc, _ = self.run_cli("create", "--priority", "2", "--repo", "me/app", "--title", "T", "--prompt", "P", "--related", "me/lib",
                              "--related", "me/web", "--path", "packages/ui")
         self.assertEqual(rc, 0)
         body = self.hub.calls[-1][3]
@@ -176,7 +176,7 @@ class TestRoutes(Case):
         self.assertEqual(rc, 0)
         self.assertEqual(self.hub.calls[-1][3], {"answer": "a long\nanswer"})
         rc, _ = self.run_cli("create", "--json", "-", stdin=json.dumps({"repo": "me/app", "title": "T",
-                                                                         "prompt": "P", "tier": "opus"}))
+                                                                         "prompt": "P", "tier": "opus", "priority": 2}))
         self.assertEqual(rc, 0)
         body = dict(self.hub.calls[-1][3])
         self.assertEqual(self.hub.calls[-1][1:3], ("POST", "/console/jobs"))
@@ -256,22 +256,59 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class TestPriority(Case):
+    """Every new job gets a priority on purpose: without one the command prints the rule and sends nothing."""
+    CREATE = ("create", "--title", "T", "--prompt", "P")
+    SCHEDULE = ("project", "schedule", "P", "--cadence", "daily", "--at", "07:00", "--title", "T", "--prompt", "Do")
+
+    def test_each_level_is_sent_as_given(self):
+        for argv in (self.CREATE, self.SCHEDULE):
+            for level in range(4):
+                with self.subTest(argv=argv[0], level=level):
+                    self.assertEqual(self.run_cli(*argv, "--priority", str(level))[0], 0)
+                    self.assertEqual(self.hub.calls[-1][3]["priority"], level)
+
+    def test_without_a_priority_the_rule_is_printed_and_nothing_is_sent(self):
+        for argv in (self.CREATE, self.SCHEDULE, ("create", "--json", '{"title": "T", "prompt": "P"}')):
+            with self.subTest(argv=argv):
+                rc, out = self.run_cli(*argv)
+                self.assertEqual((rc, self.hub.calls), (2, []))
+                for words in ("--priority", "0 critical", "1 important", "2 normal", "3 nice to have"):
+                    self.assertIn(words, out)
+
+    def test_a_value_outside_0_to_3_is_refused_with_the_rule(self):
+        for bad in ("4", "-1", "high"):
+            with self.subTest(flag=bad):
+                rc, out = self.run_cli(*self.CREATE, "--priority=" + bad)
+                self.assertEqual((rc, self.hub.calls), (2, []))
+                self.assertIn("0 critical", out)
+        for bad in (4, -1, "1", True, 1.0, None):
+            with self.subTest(json=bad):
+                rc, out = self.run_cli("create", "--json", json.dumps({"title": "T", "prompt": "P", "priority": bad}))
+                self.assertEqual((rc, self.hub.calls), (2, []))
+                self.assertIn("0 critical", out)
+
+    def test_the_flag_sets_the_priority_of_a_json_job(self):
+        self.assertEqual(self.run_cli("create", "--json", '{"title": "T", "prompt": "P"}', "--priority", "0")[0], 0)
+        self.assertEqual(self.hub.calls[-1][3]["priority"], 0)
+
+
 class TestDrive(Case):
     """v3.25: the drive of a job."""
 
     def test_AC_5_1_create_drive_plan_sends_it(self):
-        rc, out = self.run_cli("create", "--repo", "a/b", "--title", "t", "--prompt", "p", "--drive", "plan")
+        rc, out = self.run_cli("create", "--priority", "2", "--repo", "a/b", "--title", "t", "--prompt", "p", "--drive", "plan")
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.hub.calls[-1][3]["drive"], "plan")
-        rc, _ = self.run_cli("create", "--json", '{"repo": "a/b", "title": "t", "prompt": "p"}', "--drive", "plan")
+        rc, _ = self.run_cli("create", "--json", '{"repo": "a/b", "title": "t", "prompt": "p", "priority": 2}', "--drive", "plan")
         self.assertEqual(self.hub.calls[-1][3]["drive"], "plan")
 
     def test_AC_5_1_create_without_drive_sends_none(self):
-        self.run_cli("create", "--repo", "a/b", "--title", "t", "--prompt", "p")
+        self.run_cli("create", "--priority", "2", "--repo", "a/b", "--title", "t", "--prompt", "p")
         self.assertNotIn("drive", self.hub.calls[-1][3])  # an older hub refuses unknown keys; the hub default is auto
 
     def test_AC_5_1_bad_drive_is_refused_here(self):
-        rc, _ = self.run_cli("create", "--repo", "a/b", "--title", "t", "--prompt", "p", "--drive", "x")
+        rc, _ = self.run_cli("create", "--priority", "2", "--repo", "a/b", "--title", "t", "--prompt", "p", "--drive", "x")
         self.assertEqual(rc, 2)
         self.assertEqual(self.hub.calls, [])
 
@@ -375,12 +412,13 @@ class TestProjects(Case):
     def test_project_schedules(self):
         for argv, call in (
                 (("project", "schedule", "P", "--cadence", "weekly", "--at", "08:30", "--weekday", "mon",
-                  "--title", "T", "--prompt", "Do"), ("POST", "/console/projects/P/schedules",
+                  "--title", "T", "--prompt", "Do", "--priority", "3"), ("POST", "/console/projects/P/schedules",
                                                       {"cadence": "weekly", "at_hhmm": "08:30", "weekday": "mon",
-                                                       "title": "T", "prompt": "Do"})),
-                (("project", "schedule", "P", "--cadence", "daily", "--at", "07:00", "--title", "T", "--prompt", "Do"),
+                                                       "title": "T", "prompt": "Do", "priority": 3})),
+                (("project", "schedule", "P", "--cadence", "daily", "--at", "07:00", "--title", "T", "--prompt", "Do",
+                  "--priority", "0"),
                  ("POST", "/console/projects/P/schedules",
-                  {"cadence": "daily", "at_hhmm": "07:00", "title": "T", "prompt": "Do"})),
+                  {"cadence": "daily", "at_hhmm": "07:00", "title": "T", "prompt": "Do", "priority": 0})),
                 (("project", "schedules", "P"), ("GET", "/console/projects/P/schedules", None)),
                 (("project", "unschedule", "P", "S1"), ("DELETE", "/console/projects/P/schedules/S1", None))):
             with self.subTest(argv=argv):
@@ -503,7 +541,7 @@ class TestConnections(Case):
 class TestProjectCreate7deb91f6(Case):
     """A project console's create verifies the hub linked the job to its project as a change job."""
     P = "proj-1234567890"
-    ARGV = ("create", "--repo", "me/app", "--title", "T", "--prompt", "Do")
+    ARGV = ("create", "--priority", "2", "--repo", "me/app", "--title", "T", "--prompt", "Do")
 
     def penv(self, project=P):
         e = {"PATH": "/bin", "OPS_CONSOLE_TOKEN": TOKEN, "OPS_CONSOLE_LANE": "personal"}
@@ -544,7 +582,7 @@ class TestProjectCreate7deb91f6(Case):
     def test_json_with_project_fields_is_refused(self):
         for k in ("project_id", "project_role"):
             with self.subTest(k=k):
-                rc, out = self.run_cli("create", "--json", json.dumps({"title": "T", "prompt": "P", k: "x"}),
+                rc, out = self.run_cli("create", "--json", json.dumps({"title": "T", "prompt": "P", "priority": 2, k: "x"}),
                                        env=self.penv())
                 self.assertEqual(rc, 2)
                 self.assertIn("the hub links the project from the turn; do not send project_id/project_role", out)

@@ -1136,6 +1136,7 @@ class NoNoticeTest(Case):
         self.assertEqual(self.hub.notice_jobs, [])
         self.assertEqual([f for f in self.hub.flags if "Kit update started" in f[2]], [])
         self.assertEqual([b["title"] for b in self.hub.board], ["update: me@pc needs attention"])
+        self.assertEqual([b["priority"] for b in self.hub.board], [1])
         fix = [f for f in self.hub.flags if f[1] == "devops" and f[2].startswith("kit update fix:")]
         self.assertEqual(len(fix), 1)
         self.assertEqual([(x[0], x[2]["status"]) for x in self.hub.sent], [("update", "ok"), ("update", "failed")])

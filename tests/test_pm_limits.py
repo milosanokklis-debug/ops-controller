@@ -303,7 +303,7 @@ class ManagerCase(unittest.TestCase):
         return qid
 
     def new_job(self, prompt=FIX, *more, title="Fix the parser"):
-        return ("new-job", "--fault", "stuck:x", "--title", title, "--prompt-file", self.file(prompt), *more)
+        return ("new-job", "--fault", "stuck:x", "--title", title, "--prompt-file", self.file(prompt), "--priority", "2", *more)
 
     def answer(self, text="8080", question="which port?"):
         return "answer", "--question", self.question(question), "--text", text
@@ -376,7 +376,7 @@ class AskTest(ManagerCase):
 
     def test_other_lane_by_a_related_repo_or_a_section(self):
         for argv, action in ((self.new_job(FIX, "--related-repo", "o/else"), "new-job"),
-                             (self.sections({"key": "c", "title": "C", "summary": "c", "repo": "o/else"}), "put-sections"),
+                             (self.sections({"key": "c", "title": "C", "summary": "c", "repo": "o/else", "priority": 2}), "put-sections"),
                              (self.sections({"key": "c", "title": "C", "summary": "c", "repo": "o/main",
                                              "related_repos": ["o/else"]}), "put-sections")):
             with self.subTest(argv=argv):
@@ -407,7 +407,7 @@ class AllowTest(ManagerCase):
         self.check(self.new_job(FIX, "--repo", "O/Main", "--related-repo", "o/side"), "new-job", "new_job", "create_project_job")
 
     def test_sections(self):
-        self.check(self.sections({"key": "c", "title": "C", "summary": "c", "repo": "o/side"}), "put-sections", "sections",
+        self.check(self.sections({"key": "c", "title": "C", "summary": "c", "repo": "o/side", "priority": 2}), "put-sections", "sections",
                    "put_project_sections")
 
     def test_doc(self):

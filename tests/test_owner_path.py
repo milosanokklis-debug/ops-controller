@@ -610,6 +610,101 @@ class StandingListener(ListenerWays, test_board_pm.PmCase):
         self.assertEqual(self.w.units, {})
 
 
+class OwnersWords:
+    """Step 7: what the owner says on a job still reaches its agent by itself, with a PM on the board. No PM run in between."""
+
+    def resumed(self, *said):
+        self.assertEqual(self.roles()[-1], "builder", (self.roles(), self.logs))
+        for text in said:
+            self.assertIn(text, self.launcher.launched[-1][0].stdin)
+
+    def test_the_owners_answer_to_a_raised_question_resumes_the_builder(self):
+        jid = self.building()
+        self.hub.ask(jid, "please pay for the API plan with the credit card")
+        self.run_for(60)
+        self.end("builder")
+        self.run_for(60)
+        if self.pms():  # before the change the owner had the question already
+            (q,) = self.w.open_questions(jid)
+            self.act("escalate", "--job", jid, "--question", q["id"], "--text", "Pay it", "--why", "money", "--tried", "the free plan",
+                     "--recommend", "the small plan")
+            self.end("pm")
+        (q,) = self.w.open_questions(jid, "owner")
+        self.w.person_answer(q["id"], "Take the small plan, it is paid")
+        self.run_for(120)
+        self.resumed("Take the small plan, it is paid")
+        self.assertEqual(self.w.open_questions(jid), [])
+        self.assertLessEqual(len(self.pms()), 1)
+
+    def test_a_helpmee_the_owner_clears_resumes_the_builder(self):
+        jid = self.building()
+        self.w._set_flag(jid, "helpmee", "PM limit: sign in to the shop", "device:d1")
+        self.run_for(60)
+        self.end("builder")
+        self.run_for(60)
+        self.w.person_clear_flag(jid, "helpmee")
+        self.run_for(200)
+        self.resumed()
+        self.assertEqual(self.pms(), [])
+
+    def test_a_chat_message_is_an_order_to_the_pm(self):
+        self.waiting()
+        self.run_for(40)
+        self.w.owner_message(self.board, "Stop the docs job")
+        self.run_for(60)
+        self.assertEqual(self.kinds_of_pms(), ["message"])
+        self.assertIn("Stop the docs job", self.said())
+
+
+class ProjectOwnersWords(OwnersWords, test_board_pm.ManagedProject, test_board_pm.PmCase):
+    pass
+
+
+class StandingOwnersWords(OwnersWords, test_board_pm.PmCase):
+    pass
+
+
+class PlanningAsksTheOwner(setup_of(test_board_pm.PlanDrive)):
+    """Before Start project the planner talks to the owner: nothing of it waits for the PM."""
+
+    def test_the_planners_question_is_the_owners_at_once(self):
+        jid, qid = self.asks("Which goal comes first?", project_role="plan", agent="managed-planner")
+        self.assertEqual([q["id"] for q in self.w.open_questions(jid, "owner")], [qid])
+        self.assertEqual((self.pms(), self.helpmees()), ([], []))
+        self.w.person_answer(qid, "The shop")
+        self.run_for(5)
+        self.assertEqual(self.w.jobs[jid]["state"], "qualifying")
+
+
+class NoPmListener(test_board_pm.PmCase):
+    """Each board without a PM: the owner hears it from the listener itself, as before."""
+
+    def owner_hears(self, **board):
+        jid = self.building(**board)
+        self.hub.ask(jid, "please pay for the API plan with the credit card")
+        self.run_for(120)
+        (q,) = self.w.open_questions(jid)
+        self.assertEqual((q["audience"], self.pms(), self.w.active_flag(jid, "helpmee") is not None), ("owner", [], True), self.logs)
+        self.assertIn("credit card", q["text"])
+
+    def test_no_board(self):
+        self.owner_hears(board_id=None)
+
+    def test_a_classic_project(self):
+        pid = self.w.create_project("personal", "Old", ["me/app"], state="active")
+        self.w.projects[pid]["mode"] = "classic"
+        self.owner_hears(board_id=None, project_id=pid, project_role="change", drive="auto")
+
+    def test_standing_board_pm_off(self):
+        self.L = self.pm_listener(standing_board_pm=False)
+        self.owner_hears()
+
+    def test_a_hub_before_the_board_routes(self):
+        self.hub.board_messages = lambda: (_ for _ in ()).throw(HubError("no route", 404))
+        self.L = self.pm_listener()
+        self.owner_hears()
+
+
 class KitUpdate(test_updater.Case):
     """A kit update that fails again after Devops, on a board with a PM."""
 

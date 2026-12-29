@@ -93,12 +93,13 @@ class LocalConfineTest(unittest.TestCase):
 
 
     def bash_denied(self, rules, cmd):
-        """Claude Code's Bash(<pattern>) match: * is any text, the rest literal."""
+        """Claude Code's Bash(<pattern>) match: * is any text, the rest literal; the whole command or one of its
+        lines."""
         import re
         for r in rules:
             if r.startswith("Bash(") and r.endswith(")"):
                 rx = ".*".join(re.escape(x) for x in r[5:-1].split("*"))
-                if re.fullmatch(rx, cmd, re.S):
+                if any(re.fullmatch(rx, c, re.S) for c in [cmd] + cmd.split("\n")):
                     return True
         return False
 

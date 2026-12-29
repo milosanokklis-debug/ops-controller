@@ -47,6 +47,34 @@ class Case(unittest.TestCase):
         return rc, out.getvalue()
 
 
+class TestReport(Case):
+    """Job 8cbd278a: the hub writes the lane's status report (v3.120); the console passes its text on."""
+
+    def test_report_prints_the_hubs_text_as_it_is(self):
+        text = "Needs you\n- Hub: \"Which port?\"\n\nFinished\n- Hub: Café fix"
+        self.hub.replies = [(200, {"lane": "personal", "text": text})]
+        rc, out = self.run_cli("report")
+        self.assertEqual((rc, out), (0, text + "\n"))
+        self.assertEqual(self.hub.calls, [(TOKEN, "GET", "/console/report", None)])
+
+    def test_at_sends_the_time_of_the_daily_report_and_off_stops_it(self):
+        for at, sent in (("09:00", "09:00"), ("off", None)):
+            with self.subTest(at=at):
+                self.hub.calls.clear()
+                self.hub.replies = [(200, {"console": "personal", "at": sent, "timezone": "UTC"})]
+                rc, out = self.run_cli("report", "--at", at)
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(self.hub.calls, [(TOKEN, "POST", "/console/report-time", {"at": sent})])
+                self.assertEqual(json.loads(out)["at"], sent)
+
+    def test_an_older_hub_is_named(self):
+        self.hub.replies = [(404, {"error": "not_found", "detail": "no route"})]
+        rc, out = self.run_cli("report")
+        self.assertEqual(rc, 1)
+        self.assertIn("older than v3.120", out)
+        self.assertNotIn("no such job", out)
+
+
 class TestAnswerInEventTurn(Case):
     """Job 76d428b2: an event turn has no owner in it, so it answers no question."""
 

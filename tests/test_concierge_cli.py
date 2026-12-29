@@ -89,6 +89,45 @@ class TestCommands(Case):
         self.assertIn("wrong_lane", out)
 
 
+class TestReport(Case):
+    """Job 8cbd278a: one status report across the lanes, each lane's text written by the hub (v3.120)."""
+
+    def test_prints_the_report_of_every_lane(self):
+        self.hub.replies = [(200, {"lane": x, "text": "%s report" % x}) for x in ("personal", "work", "hub")]
+        rc, out = self.run_cli("report")
+        self.assertEqual((rc, out), (0, "personal report\n\nwork report\n\nhub report\n"))
+        self.assertEqual(self.hub.calls, [(TOKEN, "GET", "/concierge/lanes/%s/report" % x, None)
+                                          for x in ("personal", "work", "hub")])
+
+    def test_lane_prints_one(self):
+        self.hub.replies = [(200, {"lane": "work", "text": "work report"})]
+        self.assertEqual(self.run_cli("report", "--lane", "work"), (0, "work report\n"))
+        self.assertEqual(self.hub.calls, [(TOKEN, "GET", "/concierge/lanes/work/report", None)])
+
+    def test_a_lane_that_cannot_be_read_is_named_and_the_others_are_printed(self):
+        self.hub.replies = [(200, {"lane": "personal", "text": "personal report"}),
+                            (500, {"error": "internal", "detail": "database is busy"}),
+                            (200, {"lane": "hub", "text": "hub report"})]
+        rc, out = self.run_cli("report")
+        self.assertEqual(rc, 1)
+        first, failed, last = out.rstrip("\n").split("\n\n")
+        self.assertEqual((first, last), ("personal report", "hub report"))
+        self.assertIn("work lane could not be read", failed)
+        self.assertIn("database is busy", failed)
+
+    def test_at_moves_or_stops_the_concierges_own_daily_report(self):
+        for at, sent in (("09:00", "09:00"), ("off", None)):
+            with self.subTest(at=at):
+                self.hub.calls.clear()
+                self.assertEqual(self.run_cli("report", "--at", at)[0], 0)
+                self.assertEqual(self.hub.calls, [(TOKEN, "POST", "/concierge/report-time", {"at": sent})])
+
+    def test_at_with_a_lane_is_refused(self):
+        rc, out = self.run_cli("report", "--lane", "work", "--at", "09:00")
+        self.assertEqual((rc, self.hub.calls), (2, []))
+        self.assertIn("all lanes", out)
+
+
 class TestRelayWait(Case):
     def test_waits_every_5_seconds_and_prints_the_reply_as_data(self):
         self.hub.replies = [(201, {"seq": 10}), view("queued", 10, owner=True), view("running", 14),

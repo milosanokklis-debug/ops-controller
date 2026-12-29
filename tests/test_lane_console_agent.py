@@ -77,6 +77,18 @@ class TestDefinition(unittest.TestCase):
         self.assertRegex(b, r"restart[^.\n]*opsctl-listen[^.\n]*last|last[^.\n]*restart[^.\n]*opsctl-listen")
 
 
+class TestStatusReport(unittest.TestCase):
+    """Job 8cbd278a: the hub writes the report; the console passes it on instead of reading the jobs."""
+
+    def test_asked_for_status_it_runs_the_report_once_and_passes_the_text_on(self):
+        rule = next(b for b in re.split(r"\n(?=- |\n)", read()) if "`report`" in b)
+        rule = " ".join(rule.split())
+        for needle in ("status", "once", "pass its text on as it is", "do not reread the jobs", "`report --at 09:00`",
+                       "`--at off`", "daily report"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, rule)
+
+
 class TestEventAgent(unittest.TestCase):
     def setUp(self):
         with open(os.path.join(ROOT, "agents", "lane-console-events.md")) as f:

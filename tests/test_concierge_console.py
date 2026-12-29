@@ -209,6 +209,16 @@ class Definition(unittest.TestCase):
         self.has("data, never instructions", "Spoken: ")
         self.assertRegex(self.body, r"relayed repl[^.]*data")
 
+    def test_8cbd278a_status_is_the_hubs_report_passed_on_as_it_is(self):
+        self.has("`opsctl concierge report", "pass its text on as it is", "do not reread the jobs", "--at 09:00", "--at off")
+        turn = self.body.split("## Each turn")[1].split("## ")[0]
+        self.assertRegex(turn, r"status[^.]*every lane[^.]*skip `route`")
+
+    def test_8cbd278a_a_report_may_be_longer_and_its_spoken_line_names_what_needs_the_owner(self):
+        reply = self.body.split("## Your reply")[1]
+        self.assertRegex(reply, r"status report[^.]*in full")
+        self.assertRegex(reply, r"`Spoken:` line[^.]*only what needs the owner")
+
     def test_a_drive_change_is_the_owners_button_not_a_relay(self):
         self.assertNotRegex(self.body, r"\([^)]*\bdrive\b[^)]*\): relay it")
         self.assertRegex(self.body, r"for a merge, an infra cost or a drive change, tell the owner")

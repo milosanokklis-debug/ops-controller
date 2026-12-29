@@ -6,9 +6,9 @@ talk to the hub through `opsctl job`; each role may make only its own calls. Com
 ## Roles
 
 - Owner: writes jobs, answers questions, approves handoffs.
-- Lane console: the owner's session for one lane; creates, approves and answers jobs on the owner's behalf. `opsctl console report`: its status.
+- Lane console: the owner's session for one lane; creates, approves and answers jobs on the owner's behalf. `opsctl console report` prints the lane's status.
 - Concierge: the owner's session above the lanes; does the same in every lane and passes messages to lane consoles.
-  `opsctl concierge report`: the status of all lanes. The hub posts both in the console's chat once a day after a change.
+  `opsctl concierge report` prints the status of all lanes. The hub posts both in the console's chat once a day after a change.
 - BigBossSteven: answers Builder questions and, for `auto`-drive jobs, the Qualifier's first.
 - Qualifier (in an AI-managed project the Job-planner): reads the repos, asks the owner, stores the handoff, brief, Builder, tier and mode.
 - Builder: builds the approved handoff test first and opens the PR. A local-builder works on the PC with no PR.

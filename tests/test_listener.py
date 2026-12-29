@@ -1576,6 +1576,68 @@ class WaitingBuilderRecheckTest(Case):
         self.assertEqual(len([c for c in self.hub.calls if c[:3] == ("set_flag", jid, "devops")]), 1)
         self.assertEqual(len(self.builders()), 1)
 
+    def draft_does_nothing(self, checks, mergeable="MERGEABLE"):
+        jid = self.waiting(checks)
+        self.gh.views[self.URL].update(isDraft=True, mergeable=mergeable)
+        self.run_for(61 * 60)
+        self.assertEqual((len(self.builders()), self.devops(jid)), (1, []))
+
+    def test_0cb38920_conflicting_draft_does_nothing(self):
+        from tests.test_ci_watch import GREEN
+        self.draft_does_nothing(GREEN, mergeable="CONFLICTING")
+
+    def test_0cb38920_red_draft_does_nothing(self):
+        from tests.test_ci_watch import RED
+        self.draft_does_nothing(RED)
+
+    def test_0cb38920_green_draft_does_nothing(self):
+        from tests.test_ci_watch import GREEN
+        self.draft_does_nothing(GREEN)
+
+    def beside_draft(self, checks):
+        """A waiting Builder with a ready PR (self.URL, `checks`) and a green draft beside it."""
+        from tests.test_ci_watch import GREEN
+        jid = self.waiting(checks, report=False)
+        draft = "https://github.com/me/app/pull/177"
+        self.gh.views[draft] = dict(self.gh.views[self.URL], isDraft=True, statusCheckRollup=GREEN)
+        row = {"state": "OPEN", "headRefName": "ops/%s" % jid, "headRefOid": "a" * 40, "isCrossRepository": False,
+               "mergedAt": None}
+        self.gh.listed = [dict(row, url=draft), dict(row, url=self.URL)]
+        self.run_for(61 * 60)
+        return jid
+
+    def test_0cb38920_green_pr_beside_green_draft_does_not_resume(self):
+        from tests.test_ci_watch import GREEN
+        jid = self.beside_draft(GREEN)
+        self.assertEqual((len(self.builders()), self.devops(jid)), (1, []))
+
+    def test_0cb38920_red_pr_beside_draft_gets_devops(self):
+        from tests.test_ci_watch import RED
+        jid = self.beside_draft(RED)
+        flags = self.devops(jid)
+        self.assertEqual(len(flags), 1, flags)
+        self.assertIn("PR %s CI red" % self.URL, flags[0]["reason"])
+
+    def test_0cb38920_red_draft_that_becomes_ready_gets_devops(self):
+        from tests.test_ci_watch import RED
+        jid = self.waiting(RED)
+        self.gh.views[self.URL]["isDraft"] = True
+        self.run_for(61 * 60)
+        self.assertEqual(self.devops(jid), [])
+        self.gh.views[self.URL]["isDraft"] = False
+        self.run_for(31 * 60)
+        self.assertEqual(len(self.devops(jid)), 1)
+
+    def test_0cb38920_draft_that_becomes_ready_resumes_builder(self):
+        from tests.test_ci_watch import GREEN
+        jid = self.waiting(GREEN)
+        self.gh.views[self.URL]["isDraft"] = True
+        self.run_for(61 * 60)
+        self.assertEqual(len(self.builders()), 1)
+        self.gh.views[self.URL]["isDraft"] = False
+        self.run_for(31 * 60)
+        self.assertEqual(len(self.builders()), 2)
+
 
 class LocalBuilderSlotTest(Case):
     def slot(self, jid, agent, state="running", repo="me/app"):

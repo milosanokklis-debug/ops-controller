@@ -421,6 +421,7 @@ A hub job's PR with red CI never waits on the owner.
   1 h (`HELPMEE_RECHECK_SECS`), at most every 30 min (`HELPMEE_RECHECK_EVERY`), with gh only (no hub reads): the
   job's PRs, or `gh pr list --head <branch>` when the job has none (then posted as its `pr_url`). Every open PR green:
   the listener resumes the Builder to merge normally, without `--admin`; red or conflicting: it sets the devops flag.
+  A draft PR is unfinished: it sets no flag, and while one is open there is no resume. A red or conflicting ready PR beside it still sets the devops flag.
   Pending or a gh failure: nothing. At most one devops flag per waiting period; the re-check goes on after it, holds
   while Devops is on the job (flag up, a live run or a queued restart request) and resumes the Builder once the PRs are
   green. The owner question stays open. A Builder never

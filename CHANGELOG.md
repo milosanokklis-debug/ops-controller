@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- While a Builder waits for your answer, the listener leaves its draft PRs alone: no Devops run for a red or
+  conflicting draft, and no Builder resume while a draft is open. A finished PR left as a draft now waits for the answer
+  (job 0cb38920).
 - The owner's rights of a project manager run (reply, cancel a person's job, a priority or new job without asking, the
   owner's memory items) come from the listener's own record of the run it started, matched to the live process, and no
   longer from the environment. The PM's Bash is denied that record and direct hub calls. What is left: `docs/design.md`

@@ -119,9 +119,11 @@ class TestProjects(Case):
             for lane in self.LANES:
                 with self.subTest(lane=lane, argv=argv):
                     self.hub.calls.clear()
-                    self.assertEqual([self.run_cli(*argv, "--lane", lane)[0] for _ in range(2)], [0, 0])
+                    (rc, out), (rc_again, _) = (self.run_cli(*argv, "--lane", lane) for _ in range(2))
+                    self.assertEqual((rc, rc_again), (0, 0))
                     first, again = self.hub.calls
                     self.assertEqual(first, again)
+                    self.assertEqual(out.startswith("<<<data:"), path == "/projects", out)
                     self.assertEqual(first[:3], (TOKEN, "POST", "/concierge/lanes/%s%s" % (lane, path)))
                     keys.add(first[3].pop("idempotency_key"))
                     self.assertEqual(first[3], dict(body, lane=lane) if path == "/projects" else body)

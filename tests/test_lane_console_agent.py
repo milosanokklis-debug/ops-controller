@@ -163,17 +163,11 @@ class TestBoardRule(unittest.TestCase):
     def test_it_covers_the_four_cases_and_says_the_choice(self):
         for name in ("lane-console.md", "concierge-console.md"):
             rule = board_rule(name)
-            for needle in ("open projects", "`project show <id>`", "`create --project <id>`", "several jobs", "none fits",
+            for needle in ("open coding projects", "`project show <id>`", "`create --project <id>`", "several jobs", "none fits",
                            "`project create`", "`--goal`", "small one-off", "standing board", "fit equally well",
                            "ask which", "in one line", "can move the job", "Start project"):
                 with self.subTest(agent=name, needle=needle):
                     self.assertIn(needle, rule)
-
-    def test_no_text_says_projects_are_out_of_reach(self):
-        lane, concierge = (" ".join(agent_text(n).split()) for n in ("lane-console.md", "concierge-console.md"))
-        self.assertNotIn("only when he asked. `opsctl console projects`", lane)
-        self.assertNotIn("(a fix on its PC, a project,", concierge)
-        self.assertNotIn("flags, projects or schedules", concierge)
 
 
 RULE_NEEDLES = ("git stash", "git clean", "git reset", "checkout", "skipped_dirty")

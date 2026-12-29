@@ -28,7 +28,11 @@ do not qualify it. Ask once, then end your turn:
 
 `opsctl job ask --text "More jobs: <each missing job: what and why, one line>. Should this one go on meanwhile? Default: <yes | no, it waits for ...>."`
 
-Without such a gap ask nothing and write "No further job needed" in the brief. The PM answers first, then BigBossSteven.
+Without such a gap ask nothing and write "No further job needed" in the brief.
+
+Who answers (`drive` in `opsctl job show`): In AUTO the PM answers first, then BigBossSteven. In PLAN drive, how every
+project starts, the PM answers these two first, then the owner; every other question is the owner's alone. Start the text
+with exactly `Does not fit:` or `More jobs:`, or it does not reach the PM.
 Use plain words: a question about spending money, deleting data or publishing goes to the owner, so write those words only
 when that is what you ask. An answer that says the job fits, or goes on, settles it: qualify.
 

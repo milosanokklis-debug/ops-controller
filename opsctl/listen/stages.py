@@ -139,9 +139,9 @@ class StagesMixin:
         return j
 
     def _qualifier_asked(self, jid, s, job, now):
-        """This device's Qualifier asked the owner (job needs_answers): Steven may answer first, from here."""
-        if (s.get("role") == "qualifier" and isinstance(job, dict) and job.get("state") == "needs_answers"
-                and not agents.is_plan(job)):  # v3.25: a PLAN Qualifier's questions are the owner's alone
+        """This device's Qualifier asked the owner (job needs_answers): the PM or Steven may answer first, from here
+        (_qualifier_steven; on a PLAN job only the PM, and only his two questions)."""
+        if s.get("role") == "qualifier" and isinstance(job, dict) and job.get("state") == "needs_answers":
             self.qsteven[jid] = {"questions": [q.get("id") for q in _open_questions(job)
                                                if q.get("audience") == "owner"], "at": now}
 

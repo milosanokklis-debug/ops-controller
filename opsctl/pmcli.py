@@ -17,7 +17,7 @@ import time
 from typing import NamedTuple
 
 from opsctl import ci, config, fastfix, proc, state
-from opsctl.agents import board_id, is_plan, job_prs
+from opsctl.agents import board_id, is_plan, job_prs, pm_questions
 from opsctl.claude import RepoError, parse_repo
 from opsctl.hub import HubError, seconds
 from opsctl.jobcli import _ID, ENDED, Refused, _gh, _Parser, request_restart
@@ -245,7 +245,7 @@ def _answer(a):
     q = next((q for q in a.job.get("questions") or [] if q.get("id") == a.args.question and q.get("answer") is None), None)
     if q is None:
         raise Refused("question %s is not an open question on job %s" % (a.args.question, a.job["id"]))
-    if is_plan(a.job) and q.get("audience") == "owner":
+    if is_plan(a.job) and q.get("audience") == "owner" and q not in pm_questions(a.job):
         raise Refused("question %s is the owner's (a PLAN job): leave it open" % q["id"])
     say = with_proof(lambda t: a.entry("question %s on job %s: %s" % (q["id"], a.job["id"], t)), a.args)
     refuse_owners_question(a.hub, a.p, q, a.args.text)

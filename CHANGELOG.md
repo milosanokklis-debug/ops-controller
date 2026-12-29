@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- Every AI-managed project starts in PLAN drive. There a Job-planner's `Does not fit:` and `More jobs:` questions now reach
+  the project's PM first. It can answer, move or cancel the job, or start a new one, which then waits for the owner's
+  approval. What the PM leaves stays the owner's, and so does every other question of a PLAN job. Until now these
+  two reached the PM only in AUTO. Needs hub v3.117; with an older hub they stay the owner's (job 6f312a72).
 - While a Builder waits for your answer, the listener leaves its draft PRs alone: no Devops run for a red or
   conflicting draft, and no Builder resume while a draft is open. A finished PR left as a draft now waits for the answer
   (job 0cb38920).

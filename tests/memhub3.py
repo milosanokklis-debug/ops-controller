@@ -10,6 +10,7 @@ import itertools
 import re
 import time
 
+from opsctl import agents
 from opsctl.hub import HubError, LeaseLost
 
 LEASE = 600
@@ -91,6 +92,7 @@ class World:
         self.board_entries = []    # v3.109 a board's log and the owner's messages
         self.board_chat = True     # False: a hub before v3.113, the chat, reply and memory routes answer 404
         self.board_memory = []     # v3.113 what the PMs remember
+        self.plan_questions = True  # False: a hub before v3.117, a device answers no owner question of a PLAN job
         self.self_approve = True   # the lane's self-approve setting: a device approves AUTO jobs outside managed projects
 
     # ---- helpers
@@ -522,6 +524,12 @@ class DeviceHub:
             if not (self.w.qualifier_answers and (j["state"] == "needs_answers" or q["answer"] is not None)):
                 _err(403, "forbidden")
             audit = "answered qualifier question %s as %s (BigBossSteven, v3.17)" % (qid, self.actor)
+            if agents.is_plan(j):
+                project = self.w.projects.get(j.get("project_id")) or {}
+                asked = [x["id"] for x in agents.pm_questions(self.w.view(j))]
+                if not (self.w.plan_questions and project.get("mode") == "managed" and qid in asked):
+                    _err(403, "forbidden", "only the owner answers for a PLAN job")
+                audit = "answered qualifier question %s as %s (project manager, v3.117)" % (qid, self.actor)
         if q["answer"] is not None:
             _err(422, "bad_body")
         if audit:
@@ -1159,7 +1167,7 @@ class DeviceHub:
             return self.w.view(old)
         if key.startswith("pm:") and sum(1 for j in mine if (j.get("idempotency_key") or "").startswith("pm:")) >= 3:
             _err(429, "manager_limit")
-        jid = self.w.create_job(self.lane, repo or (p["repos"] or [""])[0], title, prompt, state="qualifying",
+        jid = self.w.create_job(self.lane, repo or (p["repos"] or [""])[0], title, prompt, state="qualifying", drive=p["drive"],
                                 idempotency_key=key, project_id=pid, project_role="change", related_repos=list(related_repos or []))
         p["changes"].append({"kind": "job", "text": "job %s started: %s" % (jid, title), "job_id": jid, "section_key": None})
         return self.w.view(self.w.jobs[jid])

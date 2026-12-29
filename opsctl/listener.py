@@ -595,9 +595,9 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                 continue
             if _active(j, "question") and jid in self.slots:  # Steven runs where the Builder's slot is
                 self._steven(jid, j, now)
-            # Steven answers the Qualifier's questions on the device whose Qualifier asked
+            # the PM, then Steven, answers the Qualifier's questions on the device whose Qualifier asked
             if jid in self.qsteven and not self.login_hold:
-                if j.get("state") == "needs_answers" and not agents.is_plan(j):
+                if j.get("state") == "needs_answers" and (not agents.is_plan(j) or agents.pm_questions(j)):
                     self._qualifier_steven(jid, j, now)
                 else:
                     del self.qsteven[jid]

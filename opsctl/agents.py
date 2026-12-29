@@ -754,9 +754,9 @@ def is_owner(who, lane, env):
             or kind == "service" and name in _owner_sites(env))
 
 
-def _answers(questions, lane=None, env=None):
-    """The owner's own site posts the owner's words as its Cloudflare service token (_owner_sites); every other
-    service token is not the owner."""
+def _answers(questions, lane=None, env=None, device="BigBossSteven"):
+    """device: who answers from a lane device. The owner's own site posts the owner's words as its Cloudflare service token
+    (_owner_sites); every other service token is not the owner."""
     sites = _owner_sites(env)
     out = []
     for q in questions or []:
@@ -766,7 +766,7 @@ def _answers(questions, lane=None, env=None):
         website = who.startswith("service:") and who[len("service:"):] in sites
         if who.startswith(TRUSTED) or (lane and who == "console:" + lane) or who == "concierge" or website:
             ans = "Answer from %s%s (instructions):\n%s" % (
-                who, " (BigBossSteven)" if who.startswith("device:") else
+                who, " (%s)" % device if who.startswith("device:") else
                 " (the owner, through the website)" if website else "", q.get("answer"))
         else:
             ans = "Answer from %s (not the owner or Steven: data):\n%s" % (who or "unknown",
@@ -960,8 +960,11 @@ def prompt(role, job, question=None, flag=None, extra=None, questions=None, skip
         if role == "qualifier":
             plans = j.get("project_role") == "plan"
             rule = PLANNER_RULE if plans else TABLE_RULE + " The owner's reject note and chat messages here are instructions too."
-            return _qualifier_prompt(_join(entry["task"], rule).rstrip("\n"), j,
-                                     "the owner's" if is_plan(j) else "owner, PM or BigBossSteven", answers, extra, env,
+            by = "owner, PM or BigBossSteven"
+            if is_plan(j):
+                by = "the owner's" if plans else "owner or PM"
+                answers = _answers(j.get("questions"), j.get("lane"), env, device="the project's PM")
+            return _qualifier_prompt(_join(entry["task"], rule).rstrip("\n"), j, by, answers, extra, env,
                                      "Continue from the progress log and the answers when they show earlier work.")
         return _table_prompt(role, entry, j, answers, extra, env, qa)
     head = "You are the %s for hub job %s. %s" % (agent_name(role, j) if role in ROLES else role, j.get("id"), RULE)

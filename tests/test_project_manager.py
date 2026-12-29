@@ -159,7 +159,7 @@ class ManagerListener(Case):
         self.run_for(1)  # the first tick adopts the saved state
         self.L.manager_runs[self.pid] = [utc(self.w.now)[:10], pm.RUNS_PER_DAY]
         self.queue("manager:review:%s:%s" % (self.pid, utc(self.w.now)[:10]))
-        self.run_for(2 * PROJECT_EVERY + 5)
+        self.run_for(60)  # before the open sections with nothing running are a recovery fault of their own
         self.assertEqual(self.managers(), [])
 
     def queue(self, key, **kw):

@@ -252,10 +252,6 @@ class TestDispatch(unittest.TestCase):
         m.assert_called_once_with(["jobs", "--flag", "question"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestPriority(Case):
     """Every new job gets a priority on purpose: without one the command prints the rule and sends nothing."""
     CREATE = ("create", "--title", "T", "--prompt", "P")
@@ -598,3 +594,7 @@ class TestProjectCreate7deb91f6(Case):
         key = body.pop("idempotency_key")
         digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()[:24]
         self.assertEqual(key, "console-personal-%s" % digest)
+
+
+if __name__ == "__main__":
+    unittest.main()

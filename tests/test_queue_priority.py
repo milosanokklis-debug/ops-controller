@@ -4,6 +4,7 @@ import json
 import os
 import unittest
 
+from opsctl.hub import HubError
 from tests.fakes import FakeHandle
 from tests.test_listener import Case
 
@@ -408,6 +409,18 @@ class QueueLevelTest(PriorityCase):
         self.assertEqual(self.L.slots[run], slot)
         self.assertIsNone(self.L.handles[run].poll())
         self.assertEqual((self.state(held), self.w.jobs[waiting]["state"]), ("queued", "approved"))
+
+    def test_a_held_job_whose_project_cannot_be_read_keeps_the_time_it_was_held(self):
+        pid = self.w.create_project("personal", "P", ["me/app"])
+        old = self.held_for(2, 3, day=1)
+        self.w.jobs[old].update(project_id=pid, project_role="change")
+        since = self.L.slots[old]["queued_at"]
+        read, self.hub.get_project = self.hub.get_project, lambda pid: (_ for _ in ()).throw(HubError("down", 503))
+        self.poll()
+        self.assertEqual((self.state(old), self.L.slots[old]["queued_at"]), ("queued", since))
+        self.hub.get_project = read
+        self.poll()
+        self.assertEqual(self.state(old), "running")
 
     def test_an_older_hub_without_levels_keeps_its_order_however_long_a_job_is_held(self):
         old, new = self.held(priority=3), self.held(priority=2)

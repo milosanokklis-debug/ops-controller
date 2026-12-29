@@ -16,13 +16,13 @@ import sys
 import time
 from typing import NamedTuple
 
-from opsctl import ci, config, fastfix, proc, state
+from opsctl import ci, config, direction, fastfix, limits, owner_path, proc, rules, state
 from opsctl.agents import board_id, is_plan, job_prs, pm_questions
 from opsctl.claude import RepoError, parse_repo
 from opsctl.hub import HubError, seconds
 from opsctl.jobcli import _ID, ENDED, Refused, _gh, _Parser, request_restart
-from opsctl.projectcli import (CLAIM_PROOF_HELP, CLEARABLE, _limits_list, _read, hold_to_limits, log_change,
-                               open_helpmees, pr_state, refuse_owners_question, start_fix_job, with_proof)
+from opsctl.projectcli import (CLAIM_PROOF_HELP, CLEARABLE, NOT_ACHIEVED, _limits_list, _read, hold_to_limits, log_change,
+                               pr_state, refuse_owners_question, start_fix_job, with_proof)
 
 BOARD_PRIORITY = {"hub-fixes": 1, "agent-improvement": 3}  # where the hub puts a new job by its priority (v3.103)
 RETRYABLE = ("failed", "dead")
@@ -35,6 +35,7 @@ OWNER_ONLY = ("reply",)
 ASKS_THE_CHAT = OWNER_ONLY + ("cancel", "priority", "new-job", "remember", "forget")  # these differ in an owner run
 JOBS_PER_MESSAGE = 5
 MAX_REPLY, MAX_MEMORY = 4000, 300  # the hub's limits
+NOTE_MAX = 900  # of an escalation: the hub shows the owner 1000 characters of a HELPMEE
 TITLE_MAX, WHY_MAX = 200, 2000  # of an efficiency proposal; the hub takes 4000 characters of evidence (v3.114)
 
 
@@ -60,8 +61,8 @@ def parser():
     s = sub.add_parser("show", help="JSON: the board's jobs with state, waiting time, last progress, flags and CI of open PRs, "
                        "its log, its fast fixes, the chat with the owner, your memory and the results of earlier runs")
     s.add_argument("--job", help="one job in full instead: task, handoff, progress, questions, flags")
-    a = action("answer", "answer an open question on a job")
-    a.add_argument("--question", required=True)
+    a = action("answer", "answer an open question on a job, or settle an item kept for you")
+    a.add_argument("--question", required=True, help="its id; of an event owner:<ref> the ref")
     a.add_argument("--text", required=True)
     a.add_argument("--proof-file", help=CLAIM_PROOF_HELP)
     action("approve", "approve an AUTO job that waits for approval")
@@ -107,8 +108,13 @@ def parser():
     m.add_argument("--text", required=True, help="at most %d characters" % MAX_MEMORY)
     m.add_argument("--replaces", type=int, metavar="ID", help="the item this one takes the place of")
     action("forget", "drop an item from memory", job=False).add_argument("--id", required=True, type=int)
-    e = action("escalate", "one HELPMEE to the owner", job=False)
-    e.add_argument("--text", required=True, help="what the owner must do, and your recommendation")
+    e = action("escalate", "raise something to the owner in one complete message; --why says why only he can settle it", job=False)
+    e.add_argument("--text", required=True, help="what you need from the owner")
+    e.add_argument("--tried", required=True, help="what was tried")
+    e.add_argument("--recommend", required=True, help="what you recommend")
+    e.add_argument("--question", help="the open question or kept item it raises: the ref of the event owner:<ref>. The owner "
+                   "gets it with the button or answer form of its kind")
+    e.add_argument("--job", help="the job it is about, needed for a question (default: the job of the event)")
     e.add_argument("--proof-file", help=CLAIM_PROOF_HELP)
     return p
 
@@ -135,7 +141,10 @@ def _run(argv, env, hub, out, gh, run):
     args = parser().parse_args(list(argv))
     if args.action != "show" and not args.why.strip():
         raise Refused("--why may not be empty")
-    event = _event(env, run()) if args.action in ASKS_THE_CHAT else None
+    record = run() if args.action in ASKS_THE_CHAT or args.action == "escalate" else None
+    if args.action == "escalate":
+        _may_escalate(args, env, record)
+    event = _event(env, record) if args.action in ASKS_THE_CHAT else None
     if hub is None:
         from opsctl.hub import CliHub
         hub = CliHub(cli=config.hub_cli(), env=dict(env))
@@ -241,17 +250,72 @@ def _repos(job):
     return [r for r in [job.get("repo")] + list(job.get("related_repos") or []) if r]
 
 
+def _may_escalate(args, env, record):
+    if record is None:
+        raise Refused("this is not a run the listener started: only the board's project manager reaches the owner")
+    event = _event(env, record)
+    for part in ("text", "tried", "recommend"):
+        if not getattr(args, part).strip():
+            raise Refused("--%s may not be empty" % part)
+    if event.startswith("owner:") and not args.question:
+        raise Refused("name what you raise: --question %s" % event.partition(":")[2])
+
+
+def _item(a):
+    """What --question names, as owner_path.raise_to_owner takes it: a question that waits for the PM, or an item kept on this
+    device. None when it is neither."""
+    ref = a.args.question
+    kept = owner_path.items(config.state_dir(a.env)).get(ref)
+    if kept:
+        return kept if kept["job"] == a.job["id"] else None
+    q = next((q for q in a.job.get("questions") or [] if q.get("id") == ref and q.get("answer") is None), None)
+    waits = q and owner_path.marked(q)
+    return {"job": a.job["id"], "question": ref, "kind": waits[0], "text": waits[1]} if waits else None
+
+
+def _refuse_owners_item(a, item):
+    """As strict as refuse_owners_question, but the owner is not told here: he hears of the item once, when it is raised."""
+    text = item["text"]
+    why = (item["kind"] if item["kind"] in owner_path.OWNER_ONLY else "it ends a job as not achieved" if text.startswith(NOT_ACHIEVED)
+           else "art direction" if direction.reserved(text)
+           else rules.needs_owner(text) or limits.above(a.p, "answer", texts=[text, a.args.text]))
+    if why:
+        raise Refused("only the owner decides this (%s): opsctl pm escalate --job %s --question %s" % (why, a.job["id"], a.args.question))
+
+
 def _answer(a):
+    item = _item(a)
+    if item:
+        _refuse_owners_item(a, item)
+    if item and not item.get("question"):
+        return _settle(a, item)
     q = next((q for q in a.job.get("questions") or [] if q.get("id") == a.args.question and q.get("answer") is None), None)
     if q is None:
         raise Refused("question %s is not an open question on job %s" % (a.args.question, a.job["id"]))
     if is_plan(a.job) and q.get("audience") == "owner" and q not in pm_questions(a.job):
         raise Refused("question %s is the owner's (a PLAN job): leave it open" % q["id"])
     say = with_proof(lambda t: a.entry("question %s on job %s: %s" % (q["id"], a.job["id"], t)), a.args)
-    refuse_owners_question(a.hub, a.p, q, a.args.text)
+    if not item:
+        refuse_owners_question(a.hub, a.p, q, a.args.text)
     a.hub.answer(q["id"], a.args.text)
     a.log(say(a.args.text))
     a.out.write("answered\n")
+
+
+def _settle(a, item):
+    """An item kept on this device has no question to answer: the job reads the PM's words in its progress and goes on."""
+    ref, jid = a.args.question, a.job["id"]
+    say = with_proof(lambda t: a.entry("item %s on job %s: %s" % (ref, jid, t)), a.args)
+    told = "settled"
+    try:
+        a.hub.progress(jid, PREFIX + a.args.text)
+    except HubError as e:
+        if e.status != 409:
+            raise
+        told = "settled; no agent holds the job, so your words are only in the board's log"
+    owner_path.drop(config.state_dir(a.env), ref)
+    a.log(say(a.args.text))
+    a.out.write(told + "\n")
 
 
 def _approve(a):
@@ -477,13 +541,21 @@ def _forget(a):
 
 
 def _escalate(a):
-    say = with_proof(a.entry, a.args)
-    open_ = open_helpmees(a.job)
-    if not open_:
-        a.hub.set_flag(a.event_id, "helpmee", PREFIX + a.args.text)
-    a.log(say(a.args.text))
-    a.out.write("a HELPMEE is still open on job %s, yours is only in the log: %s\n" % (a.event_id, open_[0]) if open_
-                else "escalated\n")
+    x, jid, sd = a.args, a.job["id"], config.state_dir(a.env)
+    say = with_proof(a.entry, x)
+    note = "%s\nWhy: %s\nTried: %s\nRecommendation: %s" % tuple(t.strip() for t in (x.text, x.why, x.tried, x.recommend))
+    if len(note) > NOTE_MAX:
+        raise Refused("your message has %d characters and the owner sees %d: shorten it" % (len(note), NOTE_MAX))
+    item = _item(a) if x.question else {"job": jid, "kind": "helpmee", "text": ""}
+    if item is None:
+        raise Refused("%s is not open for you on job %s; name its job with --job" % (x.question, jid))
+    raised = owner_path.raise_to_owner(a.hub, item, note)
+    if not raised:
+        owner_path.keep_note(sd, item, note, x.question)
+    elif x.question in owner_path.items(sd):
+        owner_path.drop(sd, x.question)
+    a.log(say("%s; tried: %s; recommended: %s" % (x.text, x.tried, x.recommend)))
+    a.out.write("escalated\n" if raised else "another HELPMEE is open on job %s: yours is kept and sent when that one is cleared\n" % jid)
 
 
 ACTIONS = {"answer": _answer, "approve": _approve, "priority": _priority, "move": _move, "cancel": _cancel,

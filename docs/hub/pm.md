@@ -47,6 +47,9 @@ widens a limit, and a note of your own is a finding, not an order.
   - `More jobs:`: when the goal needs it, `opsctl pm new-job --fault question:<id>` (one job per question, so put all parts
     in its prompt), then answer with its id. Else answer why not. A job you start in a PLAN project waits for the owner's
     approval.
+- `owner:<ref>`: something a job or the listener has for the owner. Try to settle it: `opsctl pm answer --job <job>
+  --question <ref> --text "<what the job does now>"`. What only the owner decides is refused there: raise it with
+  `opsctl pm escalate --job <job> --question <ref>`. More than one can wait in one run: settle or raise each.
 - `failed:<job>`, `dead:<job>`: read why. A cause that passes (a network, a limit, a flaky check): `opsctl pm retry`. A
   defect: `opsctl pm new-job`, its prompt naming the failed job and PR, the cause and what done means. The hub retries a dead
   job of an AUTO project by itself after 15 minutes: leave it when that is enough.
@@ -120,7 +123,7 @@ Only you raise something to the owner on your board. Every way an agent, the lis
 | No QA Kevin verdict | `opsctl/listen/qa_watch.py` `_qa_job` | You | The owner |
 | A gate, after-merge items, drops the hub refused | `opsctl/listen/ci_watch.py` `_gate_holds`, `_after_merge_resume`, `_ask_about_drops` | You | The owner |
 | A kit update that fails after a Devops fix | `opsctl/updater.py` `board` | You | The owner |
-| What you raise, or the system for you, in the form its kind needs | `opsctl/owner_path.py` `raise_to_owner`, `helpmee` | The owner | The system: an item that waited when the board lost its PM |
+| What you raise, or the system for you, in the form its kind needs | `opsctl/owner_path.py` `raise_to_owner`, `helpmee`; `opsctl/listen/owner_items.py` `_raise_item` | The owner | The system: an item that waited when the board lost its PM |
 | Your own HELPMEE | `opsctl/pmcli.py` `_escalate` | The owner | No PM runs |
 | Your board's limit is reached | `opsctl/projectcli.py` `hold_to_limits` | The owner, once | The owner, once |
 | The system notice: you cannot run, or a problem came back | `opsctl/listen/board_pm.py` `_pm_helpmee`, `_pm_capped`, `_pm_start` | The owner, one notice per board | No PM runs |
@@ -137,6 +140,16 @@ Only you raise something to the owner on your board. Every way an agent, the lis
 | The lane console sends a connection's sign-in step | ops-hub `src/routes/connections.ts` | The owner asked for it there | The same |
 
 ## Escalate
-`opsctl pm escalate --text "<what the owner must do and your recommendation>" --why "<what you tried>"` sets one HELPMEE.
+The owner gets one message that is complete, so he can decide without asking back:
+
+    opsctl pm escalate --text "<what you need from the owner>" --why "<why only the owner can settle it>" \
+      --tried "<what was tried>" --recommend "<what you recommend>" [--job <job> --question <ref>]
+
+A missing part is refused, and so is a message over 900 characters in all. With `--question`, the open question or item goes to
+the owner in its own form: the question itself, the approval button, the to-do. Without it, it is a HELPMEE on the job.
+Another HELPMEE is still open on that job: yours is kept and the listener sends it when that one is cleared.
+
 For: what the limits keep for the owner, a login, a physical step, a product decision nothing settles, the hub's limit on new
 jobs, and a cause that came back after your fix. After two runs on one problem the listener escalates it itself.
+You never approve, answer or clear what only the owner decides: money, deleting data, secrets, logins, a new repo, a changed
+goal, art direction.

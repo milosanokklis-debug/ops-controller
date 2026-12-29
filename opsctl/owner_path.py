@@ -17,7 +17,9 @@ from opsctl.proof import Refused
 
 MARK = re.compile(r"FOR THE PM \(([a-z-]+)\)\n")
 MARK_MAX = 60  # what a gate compares word for word must fit in one question with it
-OWNER_ONLY = ("new-repo", "direction", "sign-in", "confirm", "branch-repair", "ref-delete", "connection")
+EXACT = ("new-repo", "direction", "sign-in", "confirm")  # a gate compares their text word for word: nothing is added to it
+OWNER_ONLY = EXACT + ("infra", "branch-repair", "ref-delete", "connection")
+WHY_MAX = 1000  # the hub's cap on the reason of a branch repair or deletion
 PLANNING = ("draft", "qualifying", "needs_answers")
 ITEMS = "pm-items"
 HANDED = "the project manager has it now, and only the project manager asks the owner"
@@ -94,14 +96,27 @@ def hand_over(hub, job, kind, text, env, args=None, waits=True):
 
 def keep(state_dir, job, kind, text, args=None):
     """Write the item once; the listener makes it an event of the job's board."""
+    name = _name(job["id"], kind, text)
+    if name not in items(state_dir):
+        _write(state_dir, name, {"job": job["id"], "kind": kind, "text": text, "args": args or {}, "at": time.time()})
+
+
+def keep_note(state_dir, item, note, name=None):
+    """The PM raised the item, but another HELPMEE is open: the listener sends it with this note once that one is cleared.
+    name: the kept item's, or the id of its question; a HELPMEE of the PM's own has none yet."""
+    _write(state_dir, name or _name(item["job"], item["kind"], note), {"at": time.time(), **item, "note": note})
+
+
+def _name(jid, kind, text):
+    return hashlib.sha256(json.dumps([jid, kind, text]).encode()).hexdigest()[:16]
+
+
+def _write(state_dir, name, item):
     d = os.path.join(state_dir, ITEMS)
     os.makedirs(d, mode=0o700, exist_ok=True)
-    name = hashlib.sha256(json.dumps([job["id"], kind, text]).encode()).hexdigest()[:16]
     path = os.path.join(d, name + ".json")
-    if os.path.exists(path):
-        return
     with open(path + ".tmp", "w") as f:
-        json.dump({"job": job["id"], "kind": kind, "text": text, "args": args or {}, "at": time.time()}, f)
+        json.dump(item, f)
     os.replace(path + ".tmp", path)
 
 
@@ -136,6 +151,8 @@ def raise_to_owner(hub, item, note):
     """The owner gets an item in the form its kind has: the question itself, the button, the to-do or a HELPMEE. False while
     another HELPMEE is open on the job. item: {job, kind, text, args} and `question`, its id, when it is one."""
     jid, kind, text, args = item["job"], item["kind"], item["text"], item.get("args") or {}
+    lead = note if note.startswith("PM limit:") else "PM: " + note
+    led = lambda t: "%s\n\n%s" % (lead, t) if t else lead
     if item.get("question"):
         try:
             hub.raise_question(item["question"], note)
@@ -144,19 +161,18 @@ def raise_to_owner(hub, item, note):
                 return False
             if e.status != 404:
                 raise
-            if hub.ask(jid, text, audience="owner") is False:  # a hub before v3.121
+            if hub.ask(jid, text if kind in EXACT else led(text), audience="owner") is False:  # a hub before v3.121
                 raise HubError("ask refused")
             hub.answer(item["question"], "Escalated to the owner as HELPMEE. Wait for the owner's answer.")
         return True
     try:
         if kind == "owner-step":
-            hub.add_owner_todo(jid, args)
+            hub.add_owner_todo(jid, dict(args, steps=led(args["steps"])))
             return True
         if kind in ("branch-repair", "ref-delete"):
-            hub.ask_branch_repair(jid, args)
+            hub.ask_branch_repair(jid, dict(args, why=led(args["why"])[:WHY_MAX]))
             return True
     except HubError as e:
         if e.status not in (404, 409, 422):
             raise  # refused: he still hears of it, without the button
-    lead = note if note.startswith("PM limit:") else "PM: " + note
-    return helpmee(hub, jid, "%s\n\n%s" % ((text, lead) if kind == "connection" else (lead, text)))
+    return helpmee(hub, jid, "%s\n\n%s" % (text, lead) if kind == "connection" else led(text))

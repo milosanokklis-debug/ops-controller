@@ -37,14 +37,15 @@ class OwnerItemsMixin:
 
     def _owner_items(self, jobs, now):
         listed = {str(j["id"]): j for j in jobs if isinstance(j, dict) and j.get("flow") == "v3" and not update_notice(j)}
+        kept = owner_path.items(self.state_dir)
         for jid, j in listed.items():
             asked_here = jid in self.qsteven if j.get("state") == "needs_answers" \
                 else jid in self.slots or not j.get("lease_expires_at")
             for q in _open_questions(j) if asked_here else ():
                 m = owner_path.marked(q)
-                if m:
+                if m and q["id"] not in kept:
                     self._owner_item(q["id"], {"job": jid, "question": q["id"], "kind": m[0], "text": m[1]}, j, now)
-        for name, item in owner_path.items(self.state_dir).items():
+        for name, item in kept.items():
             self._owner_item(name, item, listed.get(item["job"]), now)
 
     def _owner_item(self, ref, item, job, now):
@@ -57,6 +58,9 @@ class OwnerItemsMixin:
             return
         job = self._fresh(item["job"]) if job is None else job
         if job is False:
+            return
+        if item.get("note"):
+            self._send_note(ref, item, job, now)
             return
         if not item.get("question") and (job is None or item["kind"] != "owner-step" and job.get("state") in ("done", "cancelled")):
             self.log("job %s is over; dropped for the project manager: %s" % (item["job"], item["text"][:200]))
@@ -74,10 +78,22 @@ class OwnerItemsMixin:
             item["job"], agents._one(job.get("state"), 20), item["kind"]), "%s\n\n%s" % (job.get("title") or "", item["text"]))
         self.pm_q[key]["problem"] = problem(ref)
 
-    def _raise_item(self, ref, item, now, why):
+    def _send_note(self, ref, item, job, now):
+        """The PM raised it while another HELPMEE was open on the job (owner_path.keep_note)."""
+        if job is None or item.get("question") and not any(
+                q["id"] == item["question"] and owner_path.marked(q) for q in _open_questions(job)):
+            self.log("job %s: no longer open, so not raised to the owner: %s" % (item["job"], item["note"][:200]))
+            owner_path.drop(self.state_dir, ref)
+        elif any(f.get("kind") == "helpmee" and not f.get("cleared_at") for f in job.get("flags") or []):
+            if job.get("state") in ("done", "cancelled"):  # not in the poll's list: read again later
+                self.recover_next[ITEM + ref] = now + MERGE_REFUSED
+        else:
+            self._raise_item(ref, item, now, "in the project manager's words", item["note"])
+
+    def _raise_item(self, ref, item, now, why, note=None):
         key = ITEM + ref
         try:
-            done = owner_path.raise_to_owner(self.hub, item, "%s project manager: %s" % (limits.PREFIX, why))
+            done = owner_path.raise_to_owner(self.hub, item, note or "%s project manager: %s" % (limits.PREFIX, why))
         except HubError as e:
             self.log("job %s: not raised to the owner: %s" % (item["job"], e))
             done = False
@@ -86,7 +102,7 @@ class OwnerItemsMixin:
             return
         self.log("job %s: raised to the owner by the system, %s" % (item["job"], why))
         self.pm_tries.pop(problem(ref), None)
-        if not item.get("question"):
+        if note or not item.get("question"):
             owner_path.drop(self.state_dir, ref)
 
     def _items_with(self, key, board):

@@ -1006,7 +1006,7 @@ class OwnerItems(PmCase):
     def test_the_pm_never_answers_what_only_the_owner_decides(self):
         refs = [self.waiting(k, t) for k, t in (
             ("infra", "HELPMEE (infra overrun): 9"), ("sign-in", "Open x"), ("confirm", "Press x"), ("new-repo", "o/new"),
-            ("direction", "ART DIRECTION (round 1)"), ("question", "Which API key do we use?"),
+            ("direction", "ART DIRECTION (round 1)"), ("question", "please paste the API key"),
             ("helpmee", projectcli.NOT_ACHIEVED + " x"))]
         refs += [self.kept(k, "x " + k, {}) for k in ("branch-repair", "ref-delete", "connection")]
         for ref in refs:
@@ -1018,9 +1018,13 @@ class OwnerItems(PmCase):
         qid, name = self.waiting("helpmee", "which parser do we take?"), self.kept("helpmee", "the test host is slow")
         self.done(*self.answer(qid), board=STANDING)
         self.assertEqual(self.w.questions[-1]["answer"], "Go on without it")
+        self.assertIn("no agent", self.done(*self.answer(name), board=STANDING))
+        self.assertEqual(owner_path.items(self.state), {})
+        name = self.kept("helpmee", "the test host is slow")
+        self.w.jobs[self.job_].update(holder=self.hub.hub.id, lease_expires_at=self.w.now + 900)
         self.done(*self.answer(name), board=STANDING)
         self.assertEqual(owner_path.items(self.state), {})
-        self.assertIn("progress", self.writes())
+        self.assertEqual([p["text"] for p in self.w.progress if p["job_id"] == self.job_], ["PM: Go on without it"])
         self.assertEqual(self.helpmees(), [])
 
 

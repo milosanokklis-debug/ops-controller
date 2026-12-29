@@ -490,7 +490,9 @@ class ListenerWays:
         self.hub.ask_branch_repair = lambda jid, b: asked.append((jid, b))
         self.keep("branch-repair", "Move the branch back", body)
         self.left_by_the_pm()
-        self.assertEqual((asked, self.items()), ([(self.jid, body)], {}))
+        ((jid, sent),) = asked
+        self.assertEqual((jid, dict(sent, why="x"), self.items()), (self.jid, body, {}))
+        self.assertRegex(sent["why"], r"^PM limit: project manager: .*\n\nx$")
         self.keep("owner-step", "Buy a domain", {"title": "Buy a domain", "steps": "1. buy", "blocks": "x", "fingerprint": "buy"})
         self.left_by_the_pm()
         self.assertEqual([t["title"] for t in self.w.owner_todos], ["Buy a domain"])

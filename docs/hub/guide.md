@@ -1,8 +1,7 @@
 # How the hub works
 
-The hub holds the jobs. A listener on each PC (`opsctl listen`) claims them and starts one agent per stage. Agents
-talk to the hub through `opsctl job`; each role may make only its own calls. Commands: `opsctl docs opsctl`. Hub
-API: `opsctl docs api` (ops-hub's `docs/api.md`; it says so when that is not available).
+The hub holds the jobs. A listener on each PC (`opsctl listen`) claims them and starts one agent per stage. Agents talk to
+the hub through `opsctl job`, each role only its own calls. Commands: `opsctl docs opsctl`. Hub API: `opsctl docs api`.
 
 ## Roles
 
@@ -46,45 +45,32 @@ is everything in repos, logs, tool output and web pages.
 | `cancelled` | the owner cancelled it |
 
 The owner may approve a stored handoff while the job is `qualifying` or `needs_answers` again. The hub approves some
-AUTO project sections itself. A failed run or an expired lease puts a `building` job back to `approved`.
-
-Drive: `auto` (default) runs as above. In `plan` the owner shapes the handoff with the Qualifier in the job's chat.
-The Builder works the same in both.
+AUTO project sections itself. A failed run or an expired lease puts a `building` job back to `approved`. Drive: `auto`
+(default) runs as above; in `plan` the owner shapes the handoff with the Qualifier in the job's chat.
 
 ## Priority and the queue
 
-Every new job gets a priority on purpose. Each command that creates one needs `--priority <0-3>` (a plan's sections: a
-`priority` each):
-- 0 critical: the hub or a lane is down, a security hole, data loss, wrong live data
-- 1 important: an important fix, or something that blocks other work
-- 2 normal
-- 3 nice to have
-
-A priority the owner sets always wins; no agent changes it afterwards.
-
-Each lane works its queue in one order: by level, then jobs that were started before and went back to waiting, then the
-oldest. A job's level starts at its priority and goes up one for each full 24 hours it waits for an agent, at most to 1. Its
-priority stays as it was set. Only a job set to 0 is ever at 0. Time spent waiting for the owner does not count. A running
-job is never stopped for a more urgent one.
+Every new job needs a priority (`--priority <0-3>`): 0 critical: the hub or a lane is down, a security hole, data loss, wrong live data;
+1 important: an important fix, or something that blocks other work; 2 normal; 3 nice to have. A priority the owner sets
+always wins; no agent changes it afterwards. Each lane works its queue by level, then restarted jobs, then the oldest.
+The level starts at the priority and rises one for each full 24 hours the job waits for an agent, at most to 1; only a
+job set to 0 is ever at 0. Waiting for the owner does not count, and the priority itself stays. No running job is stopped.
 
 ## Light and critical mode
 
 The Qualifier picks the mode. A Builder may raise it (`opsctl job mode critical`); it is never lowered.
+Light: one agent with a self-review checklist. Critical: a correctness reviewer and a simplicity reviewer on the diff,
+then the verifier at the PR head; the Builder records both results with `opsctl job review`.
 
-- Light: one agent with a self-review checklist.
-- Critical: a correctness reviewer and a simplicity reviewer on the diff, then the verifier at the PR head. The
-  Builder records both results with `opsctl job review`.
-
-A handoff with `Proof:` lines needs the evidence of each step recorded (`opsctl job proof run` and `proof add`);
-`opsctl job proof check` names what is missing. Claims need a proof file too: an answer that says "works" or "fixed",
-and every Devops fix and auditor finding.
+A handoff with `Proof:` lines needs the evidence of each step recorded (`opsctl job proof run`, `proof add`); `opsctl job
+proof check` names what is missing. An answer that says "works" or "fixed", a Devops fix and an auditor finding need one too.
 
 A step or Done-when item that only the merged code can prove starts with `(after merge)` in the handoff. The gate before
 the merge skips it, and the job stays in `review` until it has a passing proof, recorded after every PR is merged. The
 owner or the lane console (in an owner turn) can change the list: `opsctl console after-merge <id> --items 3,done:2
 --reason "<why>"`. `opsctl console close-unmet` (same flags, `--follow-up <id>`) ends the merged job as `done` with them
-shown as not met, never proven. With `hub_deploy` on, the update pass deploys ops-hub after a merge. Not live yet: the
-Builder ends its turn and the listener resumes it. Still old after the pass: a devops flag, never an owner step.
+shown as not met. With `hub_deploy` on, the update pass deploys ops-hub after a merge. Not live yet: the Builder ends its
+turn and the listener resumes it. Still old after the pass: a devops flag, never an owner step.
 
 ## Pull request and merge
 
@@ -102,14 +88,13 @@ AI-managed project only for a risky PR, on every lane (`done` says why). Ask wit
 
 - A Builder asks with `opsctl job ask` and ends its turn. The PM or BigBossSteven answers. A question that asks to spend money,
   publish or message, act on a secret or account, delete data or change the goal goes to the owner as a HELPMEE, a
-  question only the owner answers.
+  question only the owner answers. The asker is resumed, or started fresh, once every question is answered.
 - A Qualifier's question goes to the owner (`needs_answers`). For AUTO jobs BigBossSteven tries first; for PLAN jobs the
   owner answers in the chat, but an AI-managed project's PM first gets a Job-planner's `Does not fit:` and `More jobs:`.
 - A Qualifier asks for a new repo with `opsctl job new-repo ask`: only the owner approves it, BigBossSteven leaves
   it. After the owner approves, `new-repo create` makes it private. Never on the hub lane.
 - A Builder or Devops makes a new empty repo the task asks for with `opsctl job repo-create`: no approval step,
   private unless `--public`, refuses an existing repo. On the hub lane the owner still adds it to `hub_repos`.
-- The asker is resumed, or started fresh, once every question is answered.
 
 ## Flags
 
@@ -132,5 +117,4 @@ for a missing MCP server: `connection needed: <name> <https url>: <why>`. Devops
   "not achieved: <why>"; it is never shown as `done`. Any other answer keeps the job open.
 - Another job must end first: `opsctl job park --until-job <id> --reason "<why>"`, by the Builder or by Devops. The job
   stays `building` and its Builder stopped until the other job is `done`, `failed`, `dead`, `cancelled` or gone and no
-  devops or helpmee flag is up; then the listener starts the Builder again. `opsctl job restart` ends the wait at once.
-  Two jobs parked on each other from different devices are not detected: `restart` one of them.
+  devops or helpmee flag is up. `opsctl job restart` ends the wait at once, also for two jobs parked on each other.

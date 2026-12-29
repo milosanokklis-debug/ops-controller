@@ -23,6 +23,16 @@ def _err(status, code, detail=None):
     raise HubError("%s: %s" % (code, detail) if detail else code, status, {"error": code, **({"detail": detail} if detail else {})})
 
 
+def marked(q):
+    """v3.121: a steven question whose first line says it waits for the project manager."""
+    return q["audience"] == "steven" and re.match(r"FOR THE PM \(([a-z-]+)\)[^\n]*\n", q["text"])
+
+
+def exact(q):
+    return marked(q)[1] in ("direction", "new-repo", "sign-in", "confirm") or q["text"].split("\n", 1)[1].startswith(
+        ("ART DIRECTION (", "HELPMEE (art direction"))
+
+
 class World:
     def __init__(self, now=1795640000):
         self.now = now
@@ -36,6 +46,7 @@ class World:
         self.commands = []         # v3.11 device commands
         self.updates = []          # UpdateResults of timer and manual runs
         self.command_routes = True  # False: an older hub, the command routes answer 404
+        self.owner_path = True     # False: a hub before v3.121, no marked questions for the project manager
         self.multi_repo = False    # True: a hub with related_repos on qualify and pr_urls on progress (else 422)
         self.multi_pr = True       # False: a hub before v3.98, one merged PR ends the job and prs/settle answers 404
         self.not_achieved = True   # False: a hub before v3.102, complete answers 422 to not_achieved
@@ -291,7 +302,8 @@ class World:
         q.update(answer=text, answered_at=self.now, answered_by=actor)
         self.event(actor, "question.answered", qid)
         j = self.jobs[q["job_id"]]
-        if q["audience"] == "owner" and j["state"] == "needs_answers" and not self.open_questions(j["id"], "owner"):
+        if (q["audience"] == "owner" or marked(q)) and j["state"] == "needs_answers" and not any(
+                x["audience"] == "owner" or marked(x) for x in self.open_questions(j["id"])):
             j.update(state="qualifying", holder=None, lease_expires_at=None)
             self.event("hub", "job.qualifying", j["id"])
         if q["audience"] == "steven" and not self.open_questions(j["id"], "steven"):
@@ -496,7 +508,7 @@ class DeviceHub:
             if self.w.unread_owner(jid):
                 _err(409, "bad_state")
             audience = audience or "owner"
-            if audience != "owner":
+            if audience != "owner" and not (self.w.owner_path and marked({"text": text, "audience": audience})):
                 _err(422, "bad_audience")
             j.update(state="needs_answers", holder=None, lease_expires_at=None)
         elif j["state"] in ("building", "review"):
@@ -532,6 +544,8 @@ class DeviceHub:
                 audit = "answered qualifier question %s as %s (project manager, v3.117)" % (qid, self.actor)
         if q["answer"] is not None:
             _err(422, "bad_body")
+        if self.w.owner_path and marked(q) and exact(q):
+            _err(403, "forbidden", "only the owner answers this")
         if audit:
             self.w.progress.append({"id": self.w._id("p"), "job_id": j["id"], "at": self.w.now, "actor": self.actor,
                                     "text": audit, "issue_url": None, "pr_url": None, "step": None, "of": None,
@@ -539,6 +553,26 @@ class DeviceHub:
         self.w._answer(qid, text, self.actor)
         self._touch(j)
         return True
+
+    def raise_question(self, qid, note):
+        """v3.121 POST /questions/:id/raise: a question marked for the project manager becomes the owner's."""
+        self._log("raise_question", qid)
+        if not self.w.owner_path:
+            _err(404, "not_found")
+        q = next((q for q in self.w.questions if q["id"] == qid), None)
+        if q is None:
+            _err(404, "not_found")
+        j, planning = self._job(q["job_id"]), ("draft", "qualifying", "needs_answers")
+        if q["answer"] is not None or not marked(q) or (j["state"] not in planning and self.w.active_flag(j["id"], "helpmee")):
+            _err(409, "bad_state")
+        text = q["text"].split("\n", 1)[1]
+        q.update(audience="owner", text=text if exact(q) else "%s\n\nPM: %s" % (text, note))
+        if not self.w.open_questions(j["id"], "steven"):
+            self.w._clear_flag(j["id"], "question", self.actor)
+        if j["state"] not in planning:
+            lead = note if note.startswith("PM limit:") else "PM: " + note
+            self.w._set_flag(j["id"], "helpmee", "%s\n\n%s" % (lead, text), self.actor)
+        return self.w.view(j)
 
     def qualify(self, jid, handoff, brief, agent, tier, reasoning, related_repos=None, mode=None, estimate=None,
                 repo=None, infra_estimate=None, after_merge=None):

@@ -34,8 +34,9 @@ class AuxMixin:
         return bool(self.login_hold or now < self.usage_until
                     or board and any(a.get("board") == board for a in self.aux.values()))
 
-    def _launch_aux(self, jid, role, job, now, key, text, check=None, in_managed=False):
-        """in_managed: the job is in an AI-managed project, where a role of the role table starts from its entry."""
+    def _launch_aux(self, jid, role, job, now, key, text, check=None, in_managed=False, problem=None):
+        """in_managed: the job is in an AI-managed project, where a role of the role table starts from its entry.
+        problem: what a PM run is counted on (board_pm._pm_count)."""
         board = agents.board_id(job) if role == "pm" else None
         if self._aux_held(board, now):
             return None
@@ -59,8 +60,10 @@ class AuxMixin:
         k = "%s:%s" % (jid, role)
         self.aux[k] = {"job_id": jid, "role": role, "pid": getattr(h, "pid", None), "session_id": sid, "key": key,
                        "started_at": now, "cwd": cwd, "log": getattr(h, "out_path", None),
-                       "agent": agents.agent_name(role, job), **({"board": board} if board else {})}
+                       "agent": agents.agent_name(role, job), **({"board": board, "problem": problem} if board else {})}
         self.aux_handles[k] = h
+        if role == "pm":
+            self._save(now)  # `opsctl pm` in the run reads its record (state.pm_run), maybe before this tick ends
         self._run_row(role, jid, self.aux[k]["log"], now, agent=self.aux[k]["agent"])
         self.log("job %s: %s started (%s, try %d)" % (jid, role, key, self.tries[key]))
         return h

@@ -5,6 +5,7 @@ import json
 import os
 import tempfile
 
+from opsctl import proc
 from opsctl.outbox import Outbox
 
 FILE = "state.json"
@@ -56,6 +57,14 @@ def aux_running(state_dir, jid, role):
     """The listener's saved state shows this role running for the job (a guard rail: OPSCTL_ROLE is only an env var)."""
     aux = (load(state_dir).get("listener") or {}).get("aux") or {}
     return isinstance(aux, dict) and "%s:%s" % (jid, role) in aux
+
+
+def pm_run(state_dir, pid):
+    """The listener's record of the PM run whose claude process is pid, None without one. The session id in the command
+    line of that process proves that the pid was not reused."""
+    aux = (load(state_dir).get("listener") or {}).get("aux") or {}
+    return next((a for a in (aux.values() if isinstance(aux, dict) else ()) if isinstance(a, dict) and a.get("role") == "pm"
+                 and a.get("pid") == pid and proc.is_claude(pid, a.get("session_id"))), None)
 
 
 def status_text(state_dir, lane=None, job_lines=None):

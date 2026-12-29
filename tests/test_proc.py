@@ -37,7 +37,7 @@ class AncestorsTest(unittest.TestCase):
 @unittest.skipUnless(os.path.isdir("/proc/self"), "needs /proc")
 class StartEnvTest(unittest.TestCase):
     def test_it_is_the_environment_the_process_was_started_with(self):
-        p = subprocess.Popen([sys.executable, "-c", "import os; os.environ['A'] = 'changed'; print(flush=True); input()"],
+        p = subprocess.Popen([sys.executable, "-c", "import os, sys; os.environ['A'] = 'changed'; print(flush=True); sys.stdin.read()"],
                              env={"A": "x=1", "B": ""}, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.addCleanup(p.communicate)
         p.stdout.readline()

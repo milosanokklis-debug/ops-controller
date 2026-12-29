@@ -139,6 +139,14 @@ class ProjectInPlanning(ManagerFirst):
         self.assertEqual([k for k in self.L.manager_q if not k.startswith(("manager:failed:", "manager:stuck:",
                                                                             "manager:stalled:", "manager:review:"))], [])
 
+    def test_nor_with_the_plan_job_known_from_an_owner_message(self):
+        project = self.hub.get_project(self.pid)
+        self.assertEqual(self.L._plan_job(project)["id"], self.plan)
+        self.hub.ask(self.jid, "which port does the API use?")
+        self.run_for(60)
+        self.assertEqual(self.queued("manager:question:"), [])
+        self.assertEqual(self.roles(), ["builder", "steven"])
+
     test_question_goes_to_manager_first = test_owner_only_question_skips_manager = test_steven_waits_while_the_manager_runs = test_capped_projects_send_the_question_the_usual_way = None
     test_helpmee_goes_to_manager = test_devops_flag_manager_first = test_qa_fail_goes_to_manager_before_the_builder_handback = test_held_qa_fail_reads_no_job_per_poll = None
 

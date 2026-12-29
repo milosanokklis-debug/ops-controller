@@ -200,9 +200,10 @@ def _agent(kind, project=None):
 
 
 class _Turn:
-    def __init__(self, claim, hub_turn, handle, sid, now, agent, project=None):
+    def __init__(self, claim, hub_turn, handle, sid, now, agent, project=None, resumed=False):
         self.id, self.kind, self.hub, self.h, self.sid = claim["turn_id"], claim.get("kind"), hub_turn, handle, sid
         self.agent = agent         # the definition it runs
+        self.resumed = resumed     # its claude process continued an earlier session
         self.project = project     # the project id of a project console's turn
         self.token = claim.get("token")
         self.paused_until = None   # set while the turn waits for the usage limit to reset
@@ -256,7 +257,7 @@ class Console:
         """Queue the console turn's run row (counts only, role console, no turn token); never raises."""
         try:
             body = runs.run_report("console", None, getattr(t.h, "out_path", None), t.started, ended, None,
-                                   killed=t.kill_at is not None, agent=t.agent)
+                                   killed=t.kill_at is not None, agent=t.agent, resumed=t.resumed)
             if body is not None:
                 self.rows = (self.rows + [body])[-ROWS:]
         except Exception as e:  # noqa: BLE001
@@ -473,7 +474,7 @@ class _Terminal:
         with open(tmp, "w") as f:
             # log and started: a restarted runner still sends this turn's final run row (v3.18); local only
             json.dump({"pid": t.h.pid, "sid": t.sid, "turn_id": t.id, "log": getattr(t.h, "out_path", None),
-                       "started": t.started, "kind": t.kind, "project_id": t.project}, f)
+                       "started": t.started, "kind": t.kind, "project_id": t.project, "resumed": t.resumed}, f)
         os.replace(tmp, self._path())
 
     def _clear(self):
@@ -503,7 +504,8 @@ class _Terminal:
             return
         try:  # the turn left from before the restart never reached _end: its final row goes now
             body = runs.run_report("console", None, d.get("log"), d.get("started"), now, None, killed=True,
-                                   agent=self._agent(d.get("kind"), d.get("project_id")))
+                                   agent=self._agent(d.get("kind"), d.get("project_id")),
+                                   resumed=d.get("resumed", False))
             if body is not None:
                 self.c.rows = (self.c.rows + [body])[-ROWS:]
         except Exception as e:  # noqa: BLE001
@@ -592,7 +594,7 @@ class _Terminal:
             except HubError as e2:
                 self.log("finish: %s" % e2)
             return
-        t = self.turn = _Turn(c, hub_turn, handle, sid, now, agent, project)
+        t = self.turn = _Turn(c, hub_turn, handle, sid, now, agent, project, resumed=bool(resume))
         self.c.next_poll = min(self.c.next_poll, now + POLL)  # a running turn reads pending for a stop every POLL
         t.reader.secret = c["token"]
         self._row(t)
@@ -826,7 +828,7 @@ class _Terminal:
             t.finishing = ("error", None if t.kind == "event" else t.sid, "could not resume claude: %s" % e)
             self._finish(t, now)
             return
-        t.h, t.tr = h, Translator()
+        t.h, t.tr, t.resumed = h, Translator(), True
         t.reader = LineReader(getattr(h, "out_path", None), mask="[console token]")
         t.reader.secret = t.token
         self._row(t)

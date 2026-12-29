@@ -57,7 +57,7 @@ def parser():
     c.add_argument("--path", default=".", help="where in the repo the work happens (default .)")
     c.add_argument("--project", help="the id of the lane's project the job belongs to (a PLAN job; hub v3.120)")
     command("projects", "the lane's projects (hub v3.120)").add_argument("--state")
-    pr = sub.add_parser("project", help="read or start one of a lane's projects (hub v3.120)").add_subparsers(
+    pr = sub.add_parser("project", help="read or create one of a lane's projects (hub v3.120)").add_subparsers(
         dest="action", parser_class=_Parser, required=True)
     command("show", "one project: goal, doc, sections, jobs, log", pr).add_argument("id")
     c = command("create", "an AI-managed project; the Project-Planner plans it, then the owner starts it", pr)
@@ -244,7 +244,7 @@ def main(argv, env=None, out=None, hub=None, stdin=None, sleep=time.sleep, clock
     text = json.dumps(data, indent=2, ensure_ascii=False)
     if a.cmd == "relay" and a.wait:
         text = data_block("%s console" % a.lane, text)
-    elif method == "GET" and "/projects" in path:
+    elif "/projects" in path and not path.endswith("/jobs"):
         text = data_block("%s projects" % a.lane, text)
     out.write(text + "\n")
     return 0

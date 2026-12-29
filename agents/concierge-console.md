@@ -64,7 +64,7 @@ personal|work|hub`; the hub refuses another lane's job (403 `wrong_lane`) and lo
   still working; its answer stays there. When the owner needs no answer now, relay without `--wait`.
 
 ## Which board a new job goes to
-Read the lane's open projects first (`projects`; `project show <id>` if a title is not enough).
+Read the lane's open coding projects first (`projects`; `project show <id>` if a title is unclear).
 - One fits: `create --project <id>`, no `submit`.
 - It needs several jobs, none fits: `project create` with a `--goal`; it waits for the owner's Start project.
 - A small one-off: `create`, `submit` (standing board).

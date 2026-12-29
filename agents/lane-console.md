@@ -50,7 +50,7 @@ Never print or pass on the turn token. Flags: `opsctl console <command> --help`.
   audit-run hub-improver --all`.
 
 ## Which board a new job goes to
-Read the lane's open projects first (`projects`; `project show <id>` if a title is not enough).
+Read the lane's open coding projects first (`projects`; `project show <id>` if a title is unclear).
 - One fits: `create --project <id>`, no `submit`.
 - It needs several jobs, none fits: `project create` with a `--goal`; it waits for the owner's Start project.
 - A small one-off: `create`, `submit` (standing board).

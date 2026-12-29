@@ -634,11 +634,9 @@ class Events:
         self.run_for(120)
         self.assertEqual(self.kinds_of_pms(), ["message"])
 
-    def test_owner_only_and_not_achieved_questions_never_reach_the_pm(self):
-        for repo, text in (("me/app", "please pay for the API plan with the credit card"),
-                           ("me/other", "NOT ACHIEVED: the other job has no result\nstep 1: not run (One)")):
-            self.hub.ask(self.building(repo=repo), text)
-            self.run_for(120)
+    def test_not_achieved_questions_never_reach_the_pm_before_steven(self):
+        self.hub.ask(self.building(), "NOT ACHIEVED: the other job has no result\nstep 1: not run (One)")
+        self.run_for(120)
         self.assertEqual(self.pms(), [])
         self.assertIn("steven", self.roles())
 
@@ -750,10 +748,11 @@ class StandingEvents(Events, PmCase):
         self.run_for(1200)
         self.assertEqual(len([c for c in self.hub.calls if c[:2] == ("job", jid)]) - before, 1)
 
-    def test_a_helpmee_on_a_standing_board_stays_the_owners(self):
-        self.w._set_flag(self.building(), "helpmee", "cannot reach the staging db", "device:d1")
+    def test_a_helpmee_on_a_standing_board_goes_to_its_pm(self):
+        jid = self.building()
+        self.w._set_flag(jid, "helpmee", "cannot reach the staging db", "device:d1")
         self.run_for(120)
-        self.assertEqual(self.pms(), [])
+        self.one_pm("helpmee:%s" % self.w.active_flag(jid, "helpmee")["id"], jid, "staging db")
 
     def test_at_the_cap_the_event_takes_todays_path(self):
         jid = self.building()

@@ -7,9 +7,9 @@ import re
 import unittest
 from unittest import mock
 
-from opsctl import browser_gate, browser_session, imagegen, jobcli, newrepo, state
+from opsctl import browser_gate, browser_session, imagegen, jobcli, newrepo, state, watchdog
 from opsctl.hub import HubError
-from tests import test_art_direction, test_jobcli, test_owner_action
+from tests import test_art_direction, test_board_pm, test_jobcli, test_owner_action, test_updater
 from tests.memhub3 import marked
 
 try:
@@ -272,8 +272,10 @@ class OwnerActions(Commands):
 
     def test_branch_repair(self):
         self.handed(self.repair(), "branch-repair", "A test file was committed")
-        kind, args, _ = owner_path.marked(self.w.open_questions(self.jid)[0])
-        self.assertEqual(args, {"repo": "me/app", "to": self.one[:10], "why": "A test file was committed"})
+        (item,) = owner_path.items(self.state_dir()).values()
+        self.assertEqual({k: item["args"][k] for k in ("repo", "target", "why")},
+                         {"repo": "me/app", "target": self.one, "why": "A test file was committed"})
+        self.assertTrue(item["args"]["commits"], "the owner's button needs what goes")
 
     def test_a_repair_that_cannot_be_is_refused_before_the_pm_hears_it(self):
         self.assertEqual(self.repair(to="main")[0], 2)
@@ -357,3 +359,232 @@ class StandingInfra(StandingBoard, InfraCommands, setup_of(test_jobcli.InfraStev
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ListenerWays:
+    """What the listener itself had for the owner. self.jid builds on a board with a PM; its PM runs end one by one."""
+
+    def setUp(self):
+        super().setUp()
+        self.jid = self.building()
+
+    def nothing_for_the_owner(self):
+        self.assertEqual([q["text"] for q in self.w.open_questions(self.jid, "owner")], [])
+        self.assertEqual([f["reason"] for f in self.helpmees()], [])
+        self.assertEqual(self.w.owner_todos, [])
+
+    def items(self):
+        return owner_path.items(self.sd)
+
+    def keep(self, kind="helpmee", text="the staging host is gone", args=None):
+        owner_path.keep(self.sd, self.w.jobs[self.jid], kind, text, args)
+        (name,) = self.items()
+        return name
+
+    def one_event(self, text):
+        self.assertEqual(self.kinds_of_pms().count("owner"), 1, (self.kinds_of_pms(), self.logs))
+        self.assertIn(text, self.prompts("owner")[0])
+        self.nothing_for_the_owner()
+
+    def left_by_the_pm(self, n=2):
+        for _ in range(n):
+            self.run_for(120)
+            self.end("pm")
+        self.run_for(120)
+
+    def test_a_question_only_the_owner_decides_goes_to_the_pm_and_not_to_steven(self):
+        self.hub.ask(self.jid, "please pay for the API plan with the credit card")
+        self.run_for(300)
+        self.one_event("credit card")
+        self.assertNotIn("steven", self.roles())
+        (q,) = self.w.open_questions(self.jid)
+        self.assertEqual(marked(q)[1], "helpmee")
+        first = self.w.questions[0]["answer"]
+        self.assertTrue(first.startswith(jobcli.ESCALATED_HEAD), first)
+        self.assertIn("project manager", first)
+        self.assertEqual(self.roles().count("builder"), 1, "it waits for the answer")
+
+    def test_a_question_steven_could_not_answer_returns_to_the_pm_once_and_then_the_system_raises_it(self):
+        self.hub.ask(self.jid, "which port does the API use?")
+        self.run_for(60)
+        self.end("pm")
+        for _ in range(2):
+            self.run_for(120)
+            self.end("steven")
+        self.run_for(120)
+        self.one_event("which port")
+        self.assertEqual(self.roles(), ["builder", "pm", "steven", "steven", "pm"])
+        self.end("pm")
+        self.left_by_the_pm(1)
+        self.run_for(1200)
+        self.assertEqual(self.roles(), ["builder", "pm", "steven", "steven", "pm", "pm"], "no loop")
+        (q,) = self.w.open_questions(self.jid)
+        self.assertEqual(q["audience"], "owner")
+        self.assertIn("which port", q["text"])
+        (f,) = self.helpmees()
+        self.assertTrue(f["reason"].startswith("PM limit: project manager: "), f)
+
+    def test_not_achieved_goes_to_steven_first_and_what_he_leaves_to_the_pm(self):
+        self.hub.ask(self.jid, "NOT ACHIEVED: the other job has no result")
+        for _ in range(2):
+            self.run_for(120)
+            self.end("steven")
+        self.run_for(120)
+        self.assertEqual(self.roles(), ["builder", "steven", "steven", "pm"])
+        self.one_event("NOT ACHIEVED")
+
+    def test_a_flag_devops_could_not_clear(self):
+        self.w._set_flag(self.jid, "devops", "npm install fails", "device:d1")
+        self.run_for(60)
+        self.end("pm")
+        for _ in range(2):
+            self.run_for(120)
+            self.end("devops")
+        self.run_for(120)
+        self.one_event("devops could not clear devops in 2 tries: npm install fails")
+        self.assertEqual(self.roles(), ["builder", "pm", "devops", "devops", "pm"])
+
+    def test_every_other_reason_of_the_listener(self):
+        """recover, qa_watch and ci_watch all end in _ask_owner."""
+        job = self.hub.job(self.jid)
+        for _ in range(3):
+            self.assertTrue(self.L._ask_owner(self.jid, job, "QA Kevin recorded no verdict on x in 2 tries"))
+        self.run_for(300)
+        self.one_event("QA Kevin recorded no verdict")
+
+    def test_an_item_of_the_listener_holds_the_job_like_a_helpmee(self):
+        job = self.hub.job(self.jid)
+        self.assertFalse(self.L._flag_up(job, ("helpmee",)))
+        self.L._ask_owner(self.jid, job, "nobody can finish it")
+        self.assertTrue(self.L._flag_up(job, ("helpmee",)))
+        self.assertFalse(self.L._flag_up(job, ("stalled",)))
+
+    def test_an_owner_step_holds_nothing(self):
+        self.keep("owner-step", "Buy a domain", {"title": "Buy a domain"})
+        self.assertFalse(self.L._flag_up(self.hub.job(self.jid), ("helpmee",)))
+
+    def test_a_helpmee_flag_starts_the_pm_and_his_own_does_not(self):
+        self.w._set_flag(self.jid, "helpmee", "PM: which plan do we pay for?", "device:d1")
+        self.run_for(120)
+        self.assertEqual(self.pms(), [])
+        self.w._clear_flag(self.jid, "helpmee", "person:owner")
+        self.w._set_flag(self.jid, "helpmee", "cannot reach the staging db", "device:d1")
+        self.run_for(120)
+        self.assertEqual(self.kinds_of_pms(), ["helpmee"])
+
+    def test_a_kept_item_the_pm_leaves_twice_is_raised_by_the_system(self):
+        name = self.keep()
+        self.left_by_the_pm()
+        self.assertEqual(self.kinds_of_pms(), ["owner", "owner"])
+        self.assertIn("Event owner:%s: " % name, self.said(0))
+        (f,) = self.helpmees()
+        self.assertEqual((f["job_id"], f["reason"].startswith("PM limit: project manager: ")), (self.jid, True))
+        self.assertIn("the staging host is gone", f["reason"])
+        self.assertEqual(self.items(), {})
+        self.run_for(1200)
+        self.assertEqual((len(self.pms()), len(self.helpmees())), (2, 1))
+
+    def test_the_owner_gets_the_right_form_from_the_system_too(self):
+        body = {"repo": "me/app", "tip": "a" * 40, "target": "b" * 40, "commits": [], "why": "x"}
+        asked = []
+        self.hub.ask_branch_repair = lambda jid, b: asked.append((jid, b))
+        self.keep("branch-repair", "Move the branch back", body)
+        self.left_by_the_pm()
+        self.assertEqual((asked, self.items()), ([(self.jid, body)], {}))
+        self.keep("owner-step", "Buy a domain", {"title": "Buy a domain", "steps": "1. buy", "blocks": "x", "fingerprint": "buy"})
+        self.left_by_the_pm()
+        self.assertEqual([t["title"] for t in self.w.owner_todos], ["Buy a domain"])
+        self.keep("connection", "connection AWS: it is gone.")
+        self.left_by_the_pm()
+        self.assertTrue(self.helpmees()[0]["reason"].startswith("connection AWS: "), "the hub clears it by that name")
+
+    def test_an_open_helpmee_only_delays_it(self):
+        self.keep()
+        self.w._set_flag(self.jid, "helpmee", "PM: which plan?", "device:d1")
+        self.left_by_the_pm()
+        self.assertEqual((len(self.helpmees()), len(self.items())), (1, 1))
+        self.w._clear_flag(self.jid, "helpmee", "person:owner")
+        self.run_for(4000)
+        self.assertEqual((len(self.helpmees()), self.items()), (2, {}))
+
+    def test_items_survive_a_restart_and_a_cancelled_jobs_item_is_dropped(self):
+        name = self.keep()
+        self.restart_listener()
+        self.run_for(120)
+        self.assertEqual(self.kinds_of_pms(), ["owner"])
+        self.end("pm")
+        self.closed(self.jid, "cancelled")
+        self.run_for(300)
+        self.assertEqual((self.items(), self.helpmees()), ({}, []), name)
+
+    def test_items_that_wait_together_share_a_run(self):
+        self.w._set_flag(self.jid, "stalled", "no activity", "device:d1")
+        self.run_for(60)
+        for n in range(3):
+            owner_path.keep(self.sd, self.w.jobs[self.jid], "helpmee", "problem %d" % n)
+        self.run_for(60)
+        self.end("pm")
+        self.run_for(120)
+        self.assertEqual(self.kinds_of_pms(), ["stalled", "owner"])
+        for name, item in self.items().items():
+            self.assertIn(name, self.said())
+            self.assertIn(item["text"], self.said())
+
+    def test_a_hub_before_the_mark_still_ends_at_the_owner(self):
+        self.w.owner_path = False
+        self.hub.ask(self.jid, "please pay for the API plan with the credit card")
+        self.run_for(60)
+        self.left_by_the_pm()
+        (q,) = self.w.open_questions(self.jid)
+        self.assertEqual(q["audience"], "owner")
+        self.assertIn("credit card", q["text"])
+
+    def test_the_watchdog_leaves_a_job_that_waits_for_the_pm_alone(self):
+        self.hub.ask(self.jid, owner_path.mark("helpmee", "a login"), audience="steven")
+        job = self.hub.job(self.jid)
+        self.assertIsNone(watchdog.verdict(job, None, {}, self.w.now + 10 ** 5, None))
+
+
+class ProjectListener(ListenerWays, test_board_pm.ManagedProject, test_board_pm.PmCase):
+    standing = False
+
+    def test_an_unreadable_mode_keeps_the_item(self):
+        self.L.project_modes.clear()
+        read, self.hub.get_project = self.hub.get_project, lambda *a: (_ for _ in ()).throw(HubError("down", 503))
+        job = self.hub.job(self.jid)
+        self.assertFalse(self.L._ask_owner(self.jid, job, "QA Kevin recorded no verdict"), "the caller tries again")
+        self.hub.get_project = read
+        self.assertTrue(self.L._ask_owner(self.jid, job, "QA Kevin recorded no verdict"))
+        self.nothing_for_the_owner()
+
+    def test_a_project_that_lost_its_pm_gives_the_item_to_the_owner(self):
+        self.keep()
+        self.w.projects[self.board]["mode"] = "classic"
+        self.run_for(1200)
+        self.assertEqual((len(self.helpmees()), self.pms()), (1, []))
+
+
+class StandingListener(ListenerWays, test_board_pm.PmCase):
+    def test_the_heartbeat_tells_the_hub_that_standing_boards_have_a_pm(self):
+        self.run_for(120)
+        self.assertEqual(self.w.units, {"standing-board-pm": "active"})
+        self.L = self.pm_listener(standing_board_pm=False)
+        self.run_for(120)
+        self.assertEqual(self.w.units, {})
+
+
+class KitUpdate(test_updater.Case):
+    """A kit update that fails again after Devops, on a board with a PM."""
+
+    def test_the_repeat_goes_to_the_pm(self):
+        self.advance("ops-qol-agents")
+        self.run.rc[("./install.sh",)] = 1
+        self.go()
+        state.update(self.sd, listener={"pm_routes": True})
+        self.hub.job = lambda jid: {"id": jid, "flow": "v3", "board_id": "hub-fixes", "state": "building", "questions": []}
+        self.go()
+        self.go()
+        self.assertEqual([f for f in self.hub.flags if f[1] == "helpmee"], [])
+        (item,) = owner_path.items(self.sd).values()
+        self.assertEqual((item["job"], item["kind"]), ("b1", "helpmee"))
+        self.assertIn("still fails after a devops fix", item["text"])

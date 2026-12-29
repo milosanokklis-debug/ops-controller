@@ -111,6 +111,9 @@ class FakeHub:
     def set_flag(self, jid, kind, reason):
         self.flags.append((jid, kind, reason))
 
+    def job(self, jid):
+        return {"id": jid}
+
 
 class Clock:
     def __init__(self):

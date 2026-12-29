@@ -327,7 +327,7 @@ class TestCloseUnmet(Case):
 
 class TestProjects(Case):
     """Hub v3.35: start and list the lane's projects."""
-    CREATE = ("project", "create", "--title", "T", "--brief", "B", "--repo", "a/b", "--repo", "c/d")
+    CREATE = ("project", "create", "--title", "T", "--brief", "B", "--goal", "G", "--repo", "a/b", "--repo", "c/d")
 
     def test_project_create_posts_the_proposal_with_a_stable_key(self):
         rc, out = self.run_cli(*self.CREATE)
@@ -336,21 +336,25 @@ class TestProjects(Case):
         self.assertEqual((tok, method, path), (TOKEN, "POST", "/console/projects"))
         key = body.pop("idempotency_key")
         self.assertTrue(key.startswith("console-project-personal-"), key)
-        self.assertEqual(body, {"lane": "personal", "title": "T", "proposal": "B", "repos": ["a/b", "c/d"]})
+        self.assertEqual(body, {"lane": "personal", "title": "T", "proposal": "B", "goal": "G", "mode": "managed",
+                                "repos": ["a/b", "c/d"]})
         self.run_cli(*self.CREATE)
         self.assertEqual(self.hub.calls[-1][3]["idempotency_key"], key)
 
     def test_project_create_without_repo_leaves_the_repos_to_the_qualifier(self):
-        rc, out = self.run_cli("project", "create", "--title", "T", "--brief", "B")
+        rc, out = self.run_cli("project", "create", "--title", "T", "--brief", "B", "--goal", "G")
         self.assertEqual(rc, 0, out)
         tok, method, path, body = self.hub.calls[-1]
         self.assertEqual((method, path), ("POST", "/console/projects"))
         body.pop("idempotency_key")
-        self.assertEqual(body, {"lane": "personal", "title": "T", "proposal": "B"})
+        self.assertEqual(body, {"lane": "personal", "title": "T", "proposal": "B", "goal": "G", "mode": "managed"})
 
     def test_project_create_bad_usage_sends_nothing(self):
-        for argv in (("project", "create", "--brief", "B", "--repo", "a/b"),
-                     ("project", "create", "--title", "T", "--repo", "a/b"),
+        for argv in (("project", "create", "--brief", "B", "--goal", "G", "--repo", "a/b"),
+                     ("project", "create", "--title", "T", "--goal", "G", "--repo", "a/b"),
+                     ("project", "create", "--title", "T", "--brief", "B"),
+                     ("project", "create", "--title", "T", "--brief", "B", "--goal", " "),
+                     (*self.CREATE, "--mode", "classic"), (*self.CREATE, "--drive", "auto"),
                      ("project",)):
             with self.subTest(argv=argv):
                 rc, _ = self.run_cli(*argv)

@@ -63,6 +63,7 @@ def parser():
     pc = pr.add_parser("create", help="the Project-Planner then plans it with the owner")
     pc.add_argument("--title")
     pc.add_argument("--brief", help="the proposal: what the project is for")
+    pc.add_argument("--goal", help="what is true when the project is done; its project manager works towards it")
     pc.add_argument("--repo", action="append", help="owner/name, repeatable, the first is the main repo; leave it out and the Qualifier picks the repos")
     ps = sub.add_parser("projects", help="the lane's projects")
     ps.add_argument("--state")
@@ -209,9 +210,9 @@ def route(a, stdin, lane, project=None):
     if a.cmd == "project":
         if lane not in LANES:
             raise Refused("no OPS_CONSOLE_LANE: project create works only inside a lane console turn")
-        if a.action != "create" or not (a.title and a.brief):
-            raise Refused("project create needs --title and --brief")
-        body = {"lane": lane, "title": a.title, "proposal": a.brief}
+        if a.action != "create" or not (a.title and a.brief and (a.goal or "").strip()):
+            raise Refused("project create needs --title, --brief and --goal")
+        body = {"lane": lane, "title": a.title, "proposal": a.brief, "mode": "managed", "goal": a.goal}
         if a.repo:
             body["repos"] = list(a.repo)
         digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()[:24]

@@ -8,6 +8,8 @@ from opsctl.hub import HubError
 from opsctl.jobcli import NOT_ACHIEVED, QA_TEXT_MAX
 from opsctl.listen.common import (AUX_MAX, AUX_TRIES, CI_HANDBACK, ESCALATED, QA_HANDBACK, QA_PASS, _add_dirs,
                                   _open_questions, priority, update_job_device)
+from opsctl.listen.pm_log import run_fact
+from opsctl.runs import run_key
 from opsctl.updater import _read_json
 from opsctl.usage import _num
 
@@ -34,9 +36,9 @@ class AuxMixin:
         return bool(self.login_hold or now < self.usage_until
                     or board and any(a.get("board") == board for a in self.aux.values()))
 
-    def _launch_aux(self, jid, role, job, now, key, text, check=None, in_managed=False, problem=None):
+    def _launch_aux(self, jid, role, job, now, key, text, check=None, in_managed=False, problem=None, event=None):
         """in_managed: the job is in an AI-managed project, where a role of the role table starts from its entry.
-        problem: what a PM run is counted on (board_pm._pm_count)."""
+        problem: what a PM run is counted on (board_pm._pm_count); event: what the PM log says about it (pm_log.fact)."""
         board = agents.board_id(job) if role == "pm" else None
         if self._aux_held(board, now):
             return None
@@ -60,9 +62,11 @@ class AuxMixin:
         k = "%s:%s" % (jid, role)
         self.aux[k] = {"job_id": jid, "role": role, "pid": getattr(h, "pid", None), "session_id": sid, "key": key,
                        "started_at": now, "cwd": cwd, "log": getattr(h, "out_path", None),
-                       "agent": agents.agent_name(role, job), **({"board": board, "problem": problem} if board else {})}
+                       "agent": agents.agent_name(role, job), **({"board": board, "problem": problem, "event": event} if board else {})}
         self.aux_handles[k] = h
-        if role == "pm":  # `opsctl pm` in the run reads its record (state.pm_run), maybe before the hub call below ends
+        if role == "pm":
+            self._pm_step(board, run_fact(self.aux[k]), "started", now, run_key=run_key(self.aux[k]["log"]))
+            # `opsctl pm` in the run reads its record (state.pm_run), maybe before the hub call below ends
             try:
                 self._save(now)
             except OSError as e:  # the run is live and still has to be counted; the save at the end of the tick is next

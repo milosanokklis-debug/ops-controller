@@ -93,14 +93,18 @@ def _outcome(results, killed):
     return "error" if r.get("is_error") is True or str(r.get("subtype") or "").startswith("error") else "done"
 
 
+def run_key(log_path):
+    """The key of a run on the hub: its log's name. None without a log or when the name is not a valid key."""
+    key = os.path.splitext(os.path.basename(str(log_path)))[0]
+    return key if log_path and _KEY.match(key) else None
+
+
 def run_report(role, job_id, log_path, started_at, ended_at=None, outcome=None, killed=False, agent=None):
     """The body for POST /runs, or None when there is nothing valid to send (no log, bad role).
     ended_at None gives the start row: no counts. Both rows name the agent definition that runs (v3.41), left out
     when it is not a valid name; the hub keeps it on the run. Times are epoch seconds."""
-    if role not in ROLES or not log_path or started_at is None:
-        return None
-    key = os.path.splitext(os.path.basename(str(log_path)))[0]
-    if not _KEY.match(key):
+    key = run_key(log_path)
+    if role not in ROLES or not key or started_at is None:
         return None
     body = {"run_key": key, "role": HUB_ROLE.get(role, role), "job_id": None if job_id is None else str(job_id),
             "started_at": utc(started_at)}

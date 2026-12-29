@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- The listener reports to the hub what woke each board's project manager, when its runs started and how they ended, which
+  events got no run and why, and what runs or waits now. The website shows it as one log per board with a health line. It
+  sends only changes and never an event's text. Needs hub v3.121; with an older hub nothing changes (job acf4b434).
 - Every AI-managed project starts in PLAN drive. There a Job-planner's `Does not fit:` and `More jobs:` questions now reach
   the project's PM first. It can answer, move or cancel the job, or start a new one, which then waits for the owner's
   approval. What the PM leaves stays the owner's, and so does every other question of a PLAN job. Until now these

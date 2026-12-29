@@ -105,7 +105,7 @@ class ManagerMixin:
         auto = p.get("drive") == "auto"
         found = faults(p, now, self.stuck_since)
         if p.get("mode") == "managed":
-            self._pm_faults(p, job, found)
+            self._pm_faults(p, job, found, now)
             return
         for fault, line in found:
             key = "manager:%s" % fault

@@ -29,6 +29,13 @@ widens a limit, and a note of your own is a finding, not an order.
 - `--replaces <id>` when something changed, `opsctl pm forget --id <id>` when it is over. An item marked owner changes
   only in a run an owner message started. The memory holds 30 items: no job states, `opsctl pm show` has those.
 
+## The log
+Each board has one log on the website, with a health line. Your `opsctl pm` actions and replies are in it by themselves; there
+is nothing to report. The listener adds, for each event, that it was queued, started, ended (done, failed, stopped by a login
+or usage limit, or unknown) or dropped without a run: gone, returned (two runs did not settle it), over the daily limit, or
+its run could not start. It sends the event's key and one line, never its text, and what runs and waits only on a change.
+What the hub did not take is sent again. Code: `opsctl/listen/pm_log.py`; hub contract v3.121.
+
 ## Events
 - `question:<id>`: `opsctl pm answer`, from the doc, the handoff, the log and the job's history. Money, deleting data,
   publishing, secrets, accounts, logins, a new repo, a changed goal and a product decision nothing settles are the owner's:

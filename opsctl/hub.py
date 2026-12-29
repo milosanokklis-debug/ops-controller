@@ -456,6 +456,11 @@ class CliHub:
     def read_board_message(self, seq):
         return self._ok("POST", "/boards/messages/%d/read" % seq, {})[1]
 
+    def report_pm(self, board_id, steps, state):
+        """v3.121: what the board's PM was woken for and did, and its state now (404 on a hub before it)."""
+        body = {**({"steps": steps} if steps else {}), **({"state": state} if state else {})}
+        return self._ok("POST", "/boards/%s/pm-log" % _jid(board_id), body)[1]
+
     # ---- contract v3.113 a board's chat and its PM's memory (404 on a hub before it)
     def board_chat(self, board_id):
         """{messages: the newest, oldest first (kind message: the owner's; reply_to: a reply), memory, results: newest first}."""

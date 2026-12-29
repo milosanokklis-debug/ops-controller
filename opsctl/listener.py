@@ -79,6 +79,7 @@ from opsctl.listen.lease import LeaseMixin
 from opsctl.listen.login import LoginMixin
 from opsctl.listen.slots import LOCAL, SlotsMixin
 from opsctl.listen.stages import StagesMixin
+from opsctl.listen.pm_log import PmLogMixin
 from opsctl.listen.qualifier_chat import ChatMixin
 from opsctl.listen.qa_watch import QaWatchMixin
 from opsctl.listen.project_manager import ManagerMixin
@@ -93,7 +94,7 @@ CAP_KEYS = {"personal": "project_usage_cap_pct", "work": "project_usage_cap_pct_
 
 class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWatchMixin, ChatMixin,
                QaWatchMixin, ScribeMixin, AuditMixin, RecoverMixin, TaskmasterMixin, LoginMixin, BoardPmMixin,
-               efficiency.EfficiencyMixin, FastFixMixin):
+               PmLogMixin, efficiency.EfficiencyMixin, FastFixMixin):
     def __init__(self, hub, launcher, state_dir, lane, env, prepare, usage=None, threshold=90, poll=30, beat=60,
                  max_builds=2, hold_dead=6 * 3600, log=None, new_sid=None, pid_alive=None, disk_free=None,
                  session_exists=session_exists, device="this device", systemctl=None, owner=None, gh=None, poll_git=None,
@@ -175,11 +176,14 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.manager_q = {}    # "manager:<fault>" -> {job, trigger}: a project-manager run waiting to start (saved)
         self.manager_runs = {}  # project id -> [UTC day, project-manager runs that day] (saved)
         self.standing_board_pm = standing_board_pm  # settings standing_board_pm; False: only AI-managed projects have a PM
-        self.pm_q = {}         # "pm:<event>" -> {job, event, problem, flagged, returned}: a PM run waiting to start or not ended (saved)
+        self.pm_q = {}         # "pm:<event>" -> {job, event, problem, flagged, returned, at, fact, ran}: a PM run waiting to start or not ended (saved)
         self.pm_watch = {}     # id of an open job on a board with a PM -> its project, None on a standing board (saved)
         self.pm_jobs = {}      # standing board -> an open job of it, or its last one: a message's run needs one (saved)
         self.pm_runs = {}      # board -> [UTC day, PM runs that day] (saved)
         self.pm_tries = {}     # problem -> PM runs on it (saved)
+        self.pm_steps = []     # [board, step] of the hub's PM log that the hub has not taken yet, oldest first (saved)
+        self.pm_told = {}      # board -> the state of its PM the hub has (saved)
+        self.pm_log_next = 0   # its next report after an error (memory only)
         self.fast_fixes = {}   # id -> its entry (fast_fix._entry) of a managed project's fast fix that has not ended (saved)
         self.pm_unread, self.pm_waits = [], set()  # owner messages not read; those logged as waiting (memory only)
         self.pm_seen = set()   # the flag and question events this poll still shows (memory only)
@@ -232,6 +236,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
             self.next_poll = now + self.poll
             self._poll(now)
         self._save(now)
+        self._pm_report(now)
 
     def _qa_on(self, job):
         """The job's PRs need QA Kevin's PASS because of its lane (opsctl/qa.py `required`)."""

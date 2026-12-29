@@ -122,7 +122,7 @@ class EfficiencyMixin:
         if key in self.efficiency["signals"] or not self._has_pm(job):
             return
         self.efficiency["signals"][key] = dict(found, job_id=jid, at=now)
-        self._pm_event(key, "%s:%s" % (kind, jid), job, jid, line, _about(job, found["evidence"]))
+        self._pm_event(key, "%s:%s" % (kind, jid), job, jid, line, _about(job, found["evidence"]), now)
 
     def _open_proposals(self, now):
         found = self.hub.efficiency_proposals()
@@ -136,4 +136,4 @@ class EfficiencyMixin:
             evidence = "\n\n".join("Job %s:\n%s" % (e["job_id"], e["text"][:EVIDENCE_MAX // len(shown)]) for e in shown)
             self._pm_event("pm:%s" % event, event, job, p["id"], "Proposal %s, from %d jobs; expected saving %g min and %g USD." % (
                 p["id"], len(p["evidence"]), p["saving"]["minutes"], p["saving"]["usd"]),
-                _about(p, "Cause: %s\n\n%s" % (p["cause"], evidence)))
+                _about(p, "Cause: %s\n\n%s" % (p["cause"], evidence)), now)

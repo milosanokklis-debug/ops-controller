@@ -63,8 +63,9 @@ class StagesMixin:
             self.slots[jid]["seen_q"] = sorted(set(seen) | set(self.slots[jid].get("seen_q") or []))
 
     def _run_row(self, role, jid, log, started, ended=None, killed=False, agent=None):
-        """Tell the hub about a run (v3.18, counts only). Never raises; no log path, no row. agent: the one the run's
+        """Tell the hub about a run (v3.18, counts only), and return that row. Never raises; no log path, no row. agent: the one the run's
         record keeps from its start; without it the job's, or the role's default when the job is not known."""
+        body = None
         try:
             if not agent and role in agents.ROLES:
                 agent = agents.agent_name(role, self.jobs.get(jid))
@@ -73,6 +74,7 @@ class StagesMixin:
                 self.log("job %s: run row for the %s refused by the hub (an old hub has no /runs)" % (jid, role))
         except Exception as e:  # noqa: BLE001  # a report must never stop the poll
             self.log("job %s: run row not sent: %r" % (jid, e))
+        return body
 
     def _reap(self, now):
         for k, h in list(self.aux_handles.items()):
@@ -87,11 +89,14 @@ class StagesMixin:
             if h.poll() is not None:
                 del self.aux_handles[k]
                 a = self.aux.pop(k, {})
-                self._run_row(a.get("role"), a.get("job_id"), a.get("log"), a.get("started_at"), now, killed, a.get("agent"))
+                row = self._run_row(a.get("role"), a.get("job_id"), a.get("log"), a.get("started_at"), now, killed, a.get("agent"))
                 self.log("job %s: %s ended" % (a.get("job_id"), a.get("role")))
-                if not killed and (self._limit_hit(a.get("log"), now)
-                                   or self._login_hit(a.get("job_id"), a.get("role"), a.get("log"), now)):
+                stopped = not killed and (self._limit_hit(a.get("log"), now)
+                                          or self._login_hit(a.get("job_id"), a.get("role"), a.get("log"), now))
+                if stopped:
                     self._try_back(a)
+                if a.get("role") == "pm":
+                    self._pm_ended(a, row, killed, stopped, now)
         for jid, h in list(self.handles.items()):
             rc = h.poll()
             if rc is None:
@@ -120,6 +125,7 @@ class StagesMixin:
             self.tries[a["key"]] -= 1
         if a.get("role") == "pm":
             self._pm_count(a, -1)
+            self.pm_q.get(a.get("key"), {}).pop("ran", None)
 
     def _fresh(self, jid):
         """The job (GET /jobs/:id), None when the hub does not know it, False when unknown (a hub error or a reply

@@ -202,7 +202,7 @@ class StandingBoardTest(PmLogCase):
         self.failed_job()
         self.run_for(1200)
         self.assertEqual(len(self.w.pm_reports), 1)
-        self.assertEqual([m for m in self.logs if "log" in m and "manager" in m and "report" in m], [])
+        self.assertEqual([m for m in self.logs if "PM log" in m], [])
         self.w.pm_log_routes = True
         self.run_for(3600)
         self.assertEqual(self.steps()[:2], [("queued", None), ("started", None)])

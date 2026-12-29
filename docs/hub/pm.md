@@ -105,7 +105,7 @@ Only you raise something to the owner on your board. Every way an agent, the lis
 
 | Way | Where | On a board with a PM | Without a PM |
 |---|---|---|---|
-| A question of a Builder or Qualifier | `opsctl/jobcli.py` `_post_question` | You, then BigBossSteven, then you once more | BigBossSteven, or the owner for a Qualifier |
+| A question of a Builder or Qualifier | `opsctl/jobcli.py` `_post_question` | A Builder's: you, then BigBossSteven, then you once more. A Qualifier's: you | BigBossSteven, or the owner for a Qualifier |
 | HELPMEE of BigBossSteven | `opsctl/jobcli.py` `_helpmee`, `_infra_helpmee` | You | The owner |
 | A HELPMEE flag by Devops | `opsctl/jobcli.py` `_flag` | You | The owner |
 | Image generation has no login | `opsctl/jobcli.py` `_imagegen` | You | The owner |
@@ -120,6 +120,7 @@ Only you raise something to the owner on your board. Every way an agent, the lis
 | No QA Kevin verdict | `opsctl/listen/qa_watch.py` `_qa_job` | You | The owner |
 | A gate, after-merge items, drops the hub refused | `opsctl/listen/ci_watch.py` `_gate_holds`, `_after_merge_resume`, `_ask_about_drops` | You | The owner |
 | A kit update that fails after a Devops fix | `opsctl/updater.py` `board` | You | The owner |
+| What you raise, or the system for you, in the form its kind needs | `opsctl/owner_path.py` `raise_to_owner`, `helpmee` | The owner | The system: an item that waited when the board lost its PM |
 | Your own HELPMEE | `opsctl/pmcli.py` `_escalate` | The owner | No PM runs |
 | Your board's limit is reached | `opsctl/projectcli.py` `hold_to_limits` | The owner, once | The owner, once |
 | The system notice: you cannot run, or a problem came back | `opsctl/listen/board_pm.py` `_pm_helpmee`, `_pm_capped`, `_pm_start` | The owner, one notice per board | No PM runs |

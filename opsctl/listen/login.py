@@ -9,7 +9,7 @@ to the probe, so the next hold's first probe waits REPEAT_WAIT, twice as long fo
 REPEAT_WAIT_MAX."""
 import os
 
-from opsctl import config, connections, usage
+from opsctl import config, connections, owner_path, usage
 from opsctl.claude import Command
 from opsctl.hub import HubError
 from opsctl.listen.common import _active
@@ -95,8 +95,9 @@ class LoginMixin:
         return bool(flag and self.login_flag and flag.get("id") == self.login_flag["id"])
 
     def _flag_up(self, job, kinds):
-        """One of these flags is up on the job, the listener's own sign-in HELPMEE left out: it says nothing about it."""
-        return any(f and not self._login_own(f) for f in (_active(job, k) for k in kinds))
+        """One of these flags is up on the job, the listener's own sign-in HELPMEE left out: it says nothing about it. An item
+        kept for the board's PM counts as a HELPMEE."""
+        return ("helpmee" in kinds and str(job.get("id")) in owner_path.holds(self.state_dir)) or any(f and not self._login_own(f) for f in (_active(job, k) for k in kinds))
 
     def _login_leftover(self, jid, job, flag):
         """The sign-in HELPMEE outlived its hold: _stale_helpmee, which tries once, clears it after the job changed state."""

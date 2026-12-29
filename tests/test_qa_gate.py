@@ -1,6 +1,6 @@
 """No merge and no done without QA Kevin's PASS at the head: `opsctl job done` and the listener both hold."""
 import os
-from opsctl import qa, risk
+from opsctl import owner_path, qa, risk
 from opsctl.hub import HubError
 from tests.fakes import FakeHandle
 from tests.test_ci_watch import GREEN, HEAD as LHEAD, URL
@@ -261,6 +261,11 @@ class ManagedListenerTest(MergeCase):
         self.w.jobs[jid]["project_id"] = pid
         return jid
 
+    def told(self, jid):
+        """What the project's PM got for the owner; the owner himself got nothing."""
+        self.assertEqual(self.flags(jid, "helpmee"), [])
+        return [i["text"] for i in owner_path.items(self.sd).values() if i["job"] == jid]
+
     def merged(self, files, mode="managed"):
         self.gh.repo.files = files
         jid = self.job(mode)
@@ -271,21 +276,19 @@ class ManagedListenerTest(MergeCase):
     def test_a_harmless_merged_pr_is_done(self):
         self.assertEqual(self.state(self.merged(["src/Day.tsx"])), "done")
 
-    def test_a_risky_merged_pr_without_his_pass_is_held_and_the_owner_told_why(self):
+    def test_a_risky_merged_pr_without_his_pass_is_held_and_the_pm_told_why(self):
         jid = self.merged(["migrations/0044_x.sql"])
         self.assertEqual(self.state(jid), "review")
-        flags = self.flags(jid, "helpmee")
-        self.assertEqual(len(flags), 1, flags)
-        self.assertIn("migrations/0044_x.sql", flags[0]["reason"])
+        (told,) = self.told(jid)
+        self.assertIn("migrations/0044_x.sql", told)
         self.assertEqual(len([r for r in self.gh.repo.reads if "/files" in r]), 1)
 
-    def test_files_unreadable_for_an_hour_are_told_to_the_owner_once(self):
+    def test_files_unreadable_for_an_hour_are_told_to_the_pm_once(self):
         jid = self.merged(False)
         self.run_for(2 * 3600)
         self.assertEqual(self.state(jid), "review")
-        flags = self.flags(jid, "helpmee")
-        self.assertEqual(len(flags), 1, flags)
-        self.assertIn(risk.UNREAD, flags[0]["reason"])
+        (told,) = self.told(jid)
+        self.assertIn(risk.UNREAD, told)
 
     def test_a_held_job_does_not_read_its_file_list_every_minute(self):
         for files, most in ((["f%d.py" % i for i in range(3000)], 1), (False, 16)):
@@ -294,7 +297,7 @@ class ManagedListenerTest(MergeCase):
                 self.setUp()
                 jid = self.merged(files)
                 self.run_for(2 * 3600)
-                self.assertEqual(len(self.flags(jid, "helpmee")), 1)
+                self.assertEqual(len(self.told(jid)), 1)
                 self.assertLessEqual(len([r for r in self.gh.repo.reads if "/files" in r]), most)
 
     def test_unreadable_files_hold_the_job_until_they_are_read_and_tell_nobody(self):

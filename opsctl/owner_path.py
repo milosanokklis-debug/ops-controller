@@ -1,8 +1,9 @@
 """On a board with a project manager (PM) only the PM raises something to the owner (docs/hub/pm.md, "Ways to the owner").
 
 What an agent or the listener has for the owner becomes an item for the PM: a `steven` question on the job whose first line
-is the mark `FOR THE PM (<kind>)`, then the original text (ops-hub contract v3.121, src/owner-path.ts). What the hub takes
-no question for stays on this device, one file each in $OPSCTL_STATE_DIR/pm-items, until the PM had it.
+is the mark `FOR THE PM (<kind>)`, then the original text (ops-hub contract v3.121, src/owner-path.ts). What would have been
+a HELPMEE flag, a button or a to-do, and what the hub takes no question for, stays on this device, one file each in
+$OPSCTL_STATE_DIR/pm-items, until the PM settled or raised it; all but a to-do hold the job as a HELPMEE does (holds).
 """
 import hashlib
 import json
@@ -14,8 +15,8 @@ from opsctl import settings, state
 from opsctl.hub import MAX_TEXT, HubError
 from opsctl.proof import Refused
 
-MARK = re.compile(r"FOR THE PM \(([a-z-]+)\)(?: (\{[^\n]*\}))?\n")
-MARK_MAX = 60  # a mark without args: what a gate compares word for word must fit in one question with it
+MARK = re.compile(r"FOR THE PM \(([a-z-]+)\)\n")
+MARK_MAX = 60  # what a gate compares word for word must fit in one question with it
 OWNER_ONLY = ("new-repo", "direction", "sign-in", "confirm", "branch-repair", "ref-delete", "connection")
 PLANNING = ("draft", "qualifying", "needs_answers")
 ITEMS = "pm-items"
@@ -23,20 +24,20 @@ HANDED = "the project manager has it now, and only the project manager asks the 
 END_TURN = HANDED + ". End your turn; the answer comes back to this job\n"
 
 
-def mark(kind, text, args=None):
-    return "FOR THE PM (%s)%s\n%s" % (kind, " " + json.dumps(args, sort_keys=True) if args else "", text)
+def mark(kind, text):
+    return "FOR THE PM (%s)\n%s" % (kind, text)
 
 
 def marked(q):
-    """(kind, args, original text) of a question that waits for the PM, else None."""
+    """(kind, original text) of a question that waits for the PM, else None."""
     m = MARK.match(str(q.get("text") or "")) if q.get("audience") == "steven" else None
-    return m and (m.group(1), json.loads(m.group(2) or "{}"), q["text"][m.end():])
+    return m and (m.group(1), q["text"][m.end():])
 
 
 def owner_text(q):
     """What the question asks the owner, himself or through the PM; "" for one that is BigBossSteven's."""
     item = marked(q)
-    return item[2] if item else str(q.get("text") or "") if q.get("audience") == "owner" else ""
+    return item[1] if item else str(q.get("text") or "") if q.get("audience") == "owner" else ""
 
 
 def board_has_pm(job, project_mode, standing):
@@ -73,14 +74,14 @@ def has_pm(hub, job, env):
 
 def hand_over(hub, job, kind, text, env, args=None, waits=True):
     """True when the PM got the item, False when the caller asks the owner as before: no PM, or a hub before v3.121.
-    waits: the job waits for the answer; else the item stays on this device and the job goes on."""
+    waits: as a question the agent waits for. args: what the owner's button or to-do needs."""
     if not job or asks_owner_himself(job) or not has_pm(hub, job, env):
         return False
     if waits:
         if any(q.get("answer") is None and (marked(q) or ("",))[0] == kind and owner_text(q) == text for q in job.get("questions") or []):
             return True
         try:
-            if hub.ask(job["id"], mark(kind, text, args), audience="steven") is not False:
+            if hub.ask(job["id"], mark(kind, text), audience="steven") is not False:
                 return True
         except HubError as e:
             if e.status not in (409, 422):
@@ -112,3 +113,50 @@ def items(state_dir):
             with open(os.path.join(d, name)) as f:
                 found[name[:-len(".json")]] = json.load(f)
     return dict(sorted(found.items(), key=lambda i: i[1]["at"]))
+
+
+def drop(state_dir, name):
+    """The kept item is settled, or the owner has it."""
+    os.remove(os.path.join(state_dir, ITEMS, name + ".json"))
+
+
+def holds(state_dir):
+    """The jobs a kept item holds, as a HELPMEE would."""
+    return {i["job"] for i in items(state_dir).values() if i["kind"] != "owner-step"}
+
+
+def helpmee(hub, jid, reason):
+    """Set a HELPMEE. False when the hub keeps an older one that is still open instead."""
+    job = hub.set_flag(jid, "helpmee", reason) or {}
+    return any(f.get("kind") == "helpmee" and not f.get("cleared_at") and str(f.get("reason"))[:1000] == reason[:1000]
+               for f in job.get("flags") or [])
+
+
+def raise_to_owner(hub, item, note):
+    """The owner gets an item in the form its kind has: the question itself, the button, the to-do or a HELPMEE. False while
+    another HELPMEE is open on the job. item: {job, kind, text, args} and `question`, its id, when it is one."""
+    jid, kind, text, args = item["job"], item["kind"], item["text"], item.get("args") or {}
+    if item.get("question"):
+        try:
+            hub.raise_question(item["question"], note)
+        except HubError as e:
+            if e.status == 409:
+                return False
+            if e.status != 404:
+                raise
+            if hub.ask(jid, text, audience="owner") is False:  # a hub before v3.121
+                raise HubError("ask refused")
+            hub.answer(item["question"], "Escalated to the owner as HELPMEE. Wait for the owner's answer.")
+        return True
+    try:
+        if kind == "owner-step":
+            hub.add_owner_todo(jid, args)
+            return True
+        if kind in ("branch-repair", "ref-delete"):
+            hub.ask_branch_repair(jid, args)
+            return True
+    except HubError as e:
+        if e.status not in (404, 409, 422):
+            raise  # refused: he still hears of it, without the button
+    lead = note if note.startswith("PM limit:") else "PM: " + note
+    return helpmee(hub, jid, "%s\n\n%s" % ((text, lead) if kind == "connection" else (lead, text)))

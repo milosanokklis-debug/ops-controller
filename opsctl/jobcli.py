@@ -525,9 +525,9 @@ def _ask(hub, jid, role, args, env, out):
     return _post_question(hub, jid, role, args.text, out, env)
 
 
-def _handed(hub, jid, kind, text, env, out, args=None):
+def _handed(hub, jid, kind, text, env, out, args=None, waits=True):
     """The board's PM got what would go to the owner, and the agent was told; False without a PM."""
-    if not owner_path.hand_over(hub, _find(hub, jid), kind, text, env, args):
+    if not owner_path.hand_over(hub, _find(hub, jid), kind, text, env, args, waits):
         return False
     out.write(owner_path.END_TURN)
     return True
@@ -1962,7 +1962,7 @@ def _not_achieved(hub, jid, role, j, reason, report, path, env, out):
         return 0
     q = next((q for q in reversed(asked) if q["text"].split("\n")[0] == head), None)
     escalated = q is not None and q["answer"].startswith(ESCALATED_HEAD)
-    if escalated and any(x.get("audience") == "owner" and x.get("answer") is None for x in j["questions"]):
+    if escalated and any(x.get("answer") is None and owner_path.owner_text(x) for x in j["questions"]):
         out.write("the owner has not answered yet; end your turn now, you are resumed with the answer\n")
         return 0
     if q is None or escalated or q["answer"].startswith(HUB_CLOSED):
@@ -2140,7 +2140,8 @@ def _flag(hub, jid, role, args, env, out):
     if args.op == "set":
         if args.kind == "helpmee":
             _no_terminal_step(args.reason)
-            if _handed(hub, jid, "connection" if CONNECTION.match(args.reason) else "helpmee", args.reason, env, out):
+            if _handed(hub, jid, "connection" if CONNECTION.match(args.reason) else "helpmee", args.reason, env, out,
+                       waits=False):
                 return 0
         hub.set_flag(jid, args.kind, args.reason)
     else:
@@ -3045,7 +3046,7 @@ def _ask_ref_delete(hub, jid, args, why, env, out):
     except branch_repair.ERRORS as e:
         raise Refused(str(e))
     if _handed(hub, jid, "ref-delete", "Delete %s of %s at %s: %s" % (args.ref, repo, args.commit[:12], why), env, out,
-               {"repo": repo, "ref": args.ref, "commit": args.commit, "reason": why}):
+               dict(body, repo=repo, why=why), waits=False):
         return 0
     try:
         hub.ask_branch_repair(jid, dict(body, repo=repo, why=why))
@@ -3065,11 +3066,12 @@ def _ask_branch_repair(hub, jid, args, why, env, out):
             tip, target, commits = branch_repair.plan(c, branch_repair.branch_of(jid), args.to)
     except branch_repair.ERRORS as e:
         raise Refused(str(e))
+    body = {"repo": repo, "tip": tip, "target": target, "commits": commits, "why": why}
     if _handed(hub, jid, "branch-repair", "Move the job's branch of %s from %s back to %s (%d commit(s) go): %s"
-               % (repo, tip[:12], target[:12], len(commits), why), env, out, {"repo": repo, "to": args.to, "why": why}):
+               % (repo, tip[:12], target[:12], len(commits), why), env, out, body, waits=False):
         return 0
     try:
-        hub.ask_branch_repair(jid, {"repo": repo, "tip": tip, "target": target, "commits": commits, "why": why})
+        hub.ask_branch_repair(jid, body)
     except HubError as e:
         return _too_old(out, e, "owner-action branch-repair", "v3.110", "nothing asked")
     out.write("the owner is asked to move the branch from %s back to %s (%d commit(s) go): end your turn, the job goes on "
@@ -3081,7 +3083,7 @@ def _ask_credential(hub, jid, args, why, env, out):
     credential.store_for(env, args.name)
     head = "connection %s: " % args.name
     reason = "%s%s. Add it on the site's Connections page." % (head, why.rstrip("."))
-    if _handed(hub, jid, "connection", reason, env, out):
+    if _handed(hub, jid, "connection", reason, env, out, waits=False):
         return 0
     j = hub.set_flag(jid, "helpmee", reason)
     if not any(f["kind"] == "helpmee" and not f.get("cleared_at") and f["reason"].startswith(head) for f in j.get("flags") or []):

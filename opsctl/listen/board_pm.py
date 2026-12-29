@@ -1,7 +1,7 @@
 """The project manager (PM, role `pm`) of an AI-managed project or a standing board: one run per event, before
 BigBossSteven and Devops, one run per board at a time (_launch_aux). What each event needs: docs/hub/pm.md.
 
-Events of the job loop (`_pm_first`: a question, a stalled or devops flag, used-up CI; in a project also a HELPMEE and
+Events of the job loop (`_pm_first`: a question, a stalled or devops flag, used-up CI, a HELPMEE; in a project also
 QA Kevin's findings) hold today's path while the run waits or lasts; what the PM leaves goes on that path. Events of a
 board (`_pm_event`: a job that failed or died, an owner message, in a project every fault of project_manager.faults)
 wait in pm_q (saved) until their run ended. A run counts in tries as `pm:<event>`.
@@ -18,18 +18,18 @@ from opsctl import agents, limits, managed, rules
 from opsctl.hub import HubError, seconds
 from opsctl.listen.common import ENDED, MERGE_REFUSED, _active, _day, update_notice
 from opsctl.listen.fast_fix import FLAG
+from opsctl.listen.owner_items import ITEM, RETURNS, problem
 from opsctl.listen.project_scribe import JOB_KEYS
 from opsctl.pmcli import PREFIX, RETRYABLE
 
 PM_JOB_KEYS = JOB_KEYS + ("board_id",)
 PM_RUNS = 20
-RETURNS = 2
 NEVER_A_RETURN = ("message", "review", "verify")  # each one is new work, not a problem that came back
 TEXT_MAX = 4000
 NO_JOB_REPLY = ("Your message is kept. The project manager starts once this board has a job, and reads it then. "
                 "(Automatic reply)")
-PROJECT_ONLY = ("helpmee", "qa-fail")
-FLAGGED = ("question", "stalled", "devops", "ci", "helpmee")  # from _pm_first: gone from the queue once the job no longer shows them
+PROJECT_ONLY = ("qa-fail",)
+FLAGGED = ("question", "stalled", "devops", "ci", "helpmee", "owner")  # from _pm_first and _owner_items: gone from the queue once the job no longer shows them
 WHAT = {"question": "an open question", "stalled": "a stalled flag", "devops": "a devops flag, before Devops",
         "ci": "red CI after the Builder's own tries", "helpmee": "a HELPMEE flag to the owner",
         "qa-fail": "QA Kevin failed its PR (the Builder is resumed with his findings after your run)"}
@@ -37,7 +37,7 @@ WHAT = {"question": "an open question", "stalled": "a stalled flag", "devops": "
 
 def _owners(helpmee):
     """The PM's own HELPMEE of a limit, or one about what only the owner decides."""
-    return helpmee.startswith(limits.PREFIX) or rules.needs_owner(helpmee)
+    return helpmee.startswith((limits.PREFIX, PREFIX)) or rules.needs_owner(helpmee)
 
 
 def _owner_first(item):
@@ -117,7 +117,7 @@ class BoardPmMixin:
     def _pm_start(self, now):
         owed = set()  # boards with an owner message that has not run
         for key, e in sorted(self.pm_q.items(), key=_owner_first):
-            if any(a.get("key") == key for a in self.aux.values()):
+            if key not in self.pm_q or any(a.get("key") == key for a in self.aux.values()):  # not in it: it shared a run
                 continue
             kind, job = e["event"]["kind"], e["job"]
             if not e.get("returned") and (self.tries.get(key) or (e["flagged"] and key not in self.pm_seen)):  # it ran, or is gone
@@ -136,17 +136,23 @@ class BoardPmMixin:
                     del self.pm_q[key]
                 continue
             if self._pm_capped(job, self._pm_waiting(job), now):
-                if not job.get("project_id") and kind != "message":
+                if not job.get("project_id") and kind != "message" and not key.startswith(ITEM):
                     del self.pm_q[key]
                 continue
             board = agents.board_id(job)
             if self._aux_held(board, now):
                 continue
+            also = self._items_with(key, board)
             k, event = "%s:pm" % job["id"], dict(e["event"], chat=self._pm_chat(board))
+            for other in [self.pm_q[o]["event"] for o in also]:
+                event["text"] += "\n\n---\nAlso for this run: event %s. %s\n%s" % (other["key"], other["line"], other["text"])
             if self._launch_aux(str(job["id"]), "pm", job, now, key, agents.prompt("pm", job, event=event, env=self.env),
                                 problem=e["problem"]):
+                self.aux[k]["also"] = also
                 self._pm_count(self.aux[k], 1)
-            elif not e["flagged"] and kind != "qa-fail" and self.tries.pop(key, None):  # nobody else takes a board's own event
+                for o in also:
+                    del self.pm_q[o]
+            elif (key.startswith(ITEM) or not e["flagged"] and kind != "qa-fail") and self.tries.pop(key, None):  # nobody else takes a board's own event
                 self.recover_next[key] = now + MERGE_REFUSED
 
     def _pm_chat(self, board):
@@ -162,7 +168,8 @@ class BoardPmMixin:
         day, board = _day(a["started_at"]), a["board"]
         ran = self.pm_runs.get(board)
         self.pm_runs[board] = [day, max(0, (ran[1] if ran and ran[0] == day else 0) + n)]
-        self.pm_tries[a["problem"]] = self.pm_tries.get(a["problem"], 0) + n
+        for p in [a["problem"]] + [problem(o[len(ITEM):]) for o in a.get("also") or []]:
+            self.pm_tries[p] = self.pm_tries.get(p, 0) + n
 
     def _pm_waiting(self, job):
         board = agents.board_id(job)

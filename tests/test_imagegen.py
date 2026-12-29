@@ -146,7 +146,7 @@ class ListenerTest(Need):
         for prefix in (imagegen.HELPMEE_PREFIX, imagegen.FAILING_PREFIX):
             helpmee = {"id": "q1", "audience": "owner", "answer": None, "text": prefix + ": connect Figma"}
             self.assertEqual([q["id"] for q in common._open_questions(self.job(helpmee))], ["q1"])
-            self.assertEqual(len(watchdog._open(self.job(helpmee), "owner")), 1)
+            self.assertTrue(watchdog._asks_owner(self.job(helpmee)))
             flag = {"kind": "helpmee", "cleared_at": None, "reason": prefix + ": connect Figma"}
             self.assertIsNotNone(common._active(self.job(flags=[flag]), "helpmee"))
             self.assertIsNotNone(watchdog._active(self.job(flags=[flag]), "helpmee"))

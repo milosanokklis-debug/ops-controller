@@ -165,10 +165,12 @@ class CliHub:
             raise HubError("POST %s: %d %s" % (path, status, data), status, data)
         return data
 
-    def heartbeat(self, running_jobs, disk_free_gb, metrics=None):
+    def heartbeat(self, running_jobs, disk_free_gb, metrics=None, units=None):
         body = {"running_jobs": running_jobs, "disk_free_gb": disk_free_gb}
         if metrics:
             body["metrics"] = metrics
+        if units:
+            body["units"] = units
         try:
             self._ok("POST", "/heartbeat", body)
             return True

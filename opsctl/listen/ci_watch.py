@@ -3,7 +3,7 @@ import json
 import os
 import re
 
-from opsctl import agents
+from opsctl import agents, owner_path
 from opsctl.hub import HubError, LeaseLost, seconds
 from opsctl.listen.common import AFTER_MERGE_EVERY, AUTO_RESUMES, CI_BACKOFF_MAX, CI_EVERY, CI_HOLD, CI_SETTLE, CMD_BACKOFF, HELPMEE_RECHECK_EVERY, HELPMEE_RECHECK_SECS, HOLD_MAX, INFRA_EVERY, MERGE_HOLD_MAX, MERGE_REFUSED, MERGE_SETTLE, UNREAD_MAX, _active, _open_questions, _utc
 
@@ -104,7 +104,7 @@ class CiWatchMixin:
         open draft holds the resume. Nothing while Devops is on the job; one PR read per HELPMEE_RECHECK_EVERY, no hub reads."""
         since, open_q = s.get("waiting_since"), _open_questions(job)
         if s.get("role") != "builder" or since is None or now - since < HELPMEE_RECHECK_SECS \
-                or job.get("state") != "building" or not open_q or any(q.get("audience") != "owner" for q in open_q) \
+                or job.get("state") != "building" or not open_q or not all(owner_path.owner_text(q) for q in open_q) \
                 or now - (s.get("rechecked_at") or 0) < HELPMEE_RECHECK_EVERY or _active(job, "devops") \
                 or self._aux_running(jid, "devops") \
                 or os.path.exists(os.path.join(self.state_dir, "requests", "%s.json" % jid)):

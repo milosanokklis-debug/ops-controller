@@ -3,10 +3,10 @@ included)."""
 import os
 import re
 
-from opsctl import agents, browser_gate, direction, managed, rules
+from opsctl import agents, browser_gate, direction, managed, owner_path, rules
 from opsctl.hub import HubError
 from opsctl.jobcli import NOT_ACHIEVED, QA_TEXT_MAX
-from opsctl.listen.common import (AUX_MAX, AUX_TRIES, CI_HANDBACK, ESCALATED, QA_HANDBACK, QA_PASS, _add_dirs,
+from opsctl.listen.common import (AUX_MAX, AUX_TRIES, CI_HANDBACK, ESCALATED, ESCALATED_PM, QA_HANDBACK, QA_PASS, _add_dirs,
                                   _open_questions, priority, update_job_device)
 from opsctl.updater import _read_json
 from opsctl.usage import _num
@@ -71,15 +71,19 @@ class AuxMixin:
         self.log("job %s: %s started (%s, try %d)" % (jid, role, key, self.tries[key]))
         return h
 
-    def _escalate(self, jid, q, why):
-        """HELPMEE with no model: the owner gets the question; the steven question is answered as escalated."""
-        asked = "esc:%s" % q["id"]
+    def _escalate(self, jid, job, q, why, now):
+        """HELPMEE with no model: the owner, or the board's PM, gets the question; the steven question is answered as escalated."""
+        asked, pm = "esc:%s" % q["id"], self._pm_takes(jid, job, now)
+        if pm is None:
+            return
+        text = "HELPMEE (%s): %s" % (why, q.get("text"))
         try:
             if not self.tries.get(asked):  # ask the owner once, even when the answer below has to be retried
-                if self.hub.ask(jid, "HELPMEE (%s): %s" % (why, q.get("text")), audience="owner") is False:
+                if (self.hub.ask(jid, owner_path.mark("helpmee", text), audience="steven") if pm
+                        else self.hub.ask(jid, text, audience="owner")) is False:
                     raise HubError("ask refused")
                 self.tries[asked] = 1
-            self.hub.answer(q["id"], ESCALATED % why)
+            self.hub.answer(q["id"], (ESCALATED_PM if pm else ESCALATED) % why)
             self.log("job %s: question %s escalated as HELPMEE (%s)" % (jid, q["id"], why))
         except HubError as e:
             self.log("job %s: HELPMEE for %s not raised: %s" % (jid, q.get("id"), e))
@@ -87,7 +91,8 @@ class AuxMixin:
     def _steven(self, jid, job, now):
         if job.get("state") not in ("building", "review") or self._aux_running(jid, "steven"):
             return
-        open_q = [q for q in job.get("questions") or [] if q.get("audience") == "steven" and q.get("answer") is None]
+        open_q = [q for q in job.get("questions") or [] if q.get("audience") == "steven" and q.get("answer") is None
+                  and not owner_path.marked(q)]
         if not open_q:
             return
         q = open_q[0]
@@ -99,7 +104,7 @@ class AuxMixin:
         if why is None and self.tries.get(key, 0) >= AUX_TRIES:
             why = "BigBossSteven could not answer it in %d tries" % AUX_TRIES
         if why:
-            self._escalate(jid, q, why)
+            self._escalate(jid, job, q, why, now)
             return
         self._launch_aux(jid, "steven", job, now, key, agents.prompt("steven", job, question=q))
 

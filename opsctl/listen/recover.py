@@ -2,7 +2,7 @@
 done with a PR still open (design.md "A job with several PRs")."""
 import time
 
-from opsctl import agents, qa
+from opsctl import agents, owner_path, qa
 from opsctl.hub import HubError, seconds
 from opsctl.listen.common import (CI_EVERY, CI_SETTLE, MERGE_REFUSED, NET_EVERY, NET_PRS, NET_SECS, PARTIAL_NOTE,
                                   PARTIAL_RESUMES, REOPEN_DAYS, REOPEN_REFUSED, _active, _open_questions)
@@ -159,8 +159,14 @@ class RecoverMixin:
         self._flag_devops(jid, j, reason)
 
     def _ask_owner(self, jid, job, reason):
-        """Set a HELPMEE. True when the hub took it. False while the listener's own sign-in HELPMEE is up on the job: the
+        """Set a HELPMEE, or keep it for the board's PM (owner_path.keep; the same text once). True when that is done. False
+        while it is not known whether the board has a PM, and while the listener's own sign-in HELPMEE is up on the job: the
         hub keeps one per job and drops this reason. Its reply tells when that one was set after job was read."""
+        pm = self._pm_takes(jid, job)
+        if pm:
+            owner_path.keep(self.state_dir, job, "helpmee", reason)
+        if pm is not False:
+            return bool(pm)
         if self._login_own(_active(job, "helpmee")):
             return False
         try:

@@ -558,9 +558,10 @@ class ProjectListener(ListenerWays, test_board_pm.ManagedProject, test_board_pm.
         self.nothing_for_the_owner()
 
     def test_a_project_that_lost_its_pm_gives_the_item_to_the_owner(self):
-        self.keep()
         self.w.projects[self.board]["mode"] = "classic"
         self.run_for(1200)
+        self.keep()
+        self.run_for(120)
         self.assertEqual((len(self.helpmees()), self.pms()), (1, []))
 
 

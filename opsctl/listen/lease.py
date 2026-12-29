@@ -87,7 +87,9 @@ class LeaseMixin:
         running = len([j for j in self.slots.values() if j.get("state") == "running"])
         disk = self.disk_free()
         m, self.cpu_prev = metrics.sample(self.cpu_prev, disk)
-        ok = self.hub.heartbeat(running, disk, m)
+        # v3.121: the hub leaves a standing board's faults to its PM only while a listener says that one runs
+        units = {"units": {"standing-board-pm": "active"}} if self.standing_board_pm and self.pm_routes else {}
+        ok = self.hub.heartbeat(running, disk, m, **units)
         state.update(self.state_dir, last_heartbeat_at=_utc(now), last_heartbeat_ok=ok)
 
     def _drop(self, jid, why, now=None):

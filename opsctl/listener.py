@@ -77,6 +77,7 @@ from opsctl.listen import efficiency
 from opsctl.listen.fast_fix import FastFixMixin
 from opsctl.listen.lease import LeaseMixin
 from opsctl.listen.login import LoginMixin
+from opsctl.listen.owner_items import OwnerItemsMixin
 from opsctl.listen.slots import LOCAL, SlotsMixin
 from opsctl.listen.stages import StagesMixin
 from opsctl.listen.qualifier_chat import ChatMixin
@@ -93,7 +94,7 @@ CAP_KEYS = {"personal": "project_usage_cap_pct", "work": "project_usage_cap_pct_
 
 class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWatchMixin, ChatMixin,
                QaWatchMixin, ScribeMixin, AuditMixin, RecoverMixin, TaskmasterMixin, LoginMixin, BoardPmMixin,
-               efficiency.EfficiencyMixin, FastFixMixin):
+               OwnerItemsMixin,               efficiency.EfficiencyMixin, FastFixMixin):
     def __init__(self, hub, launcher, state_dir, lane, env, prepare, usage=None, threshold=90, poll=30, beat=60,
                  max_builds=2, hold_dead=6 * 3600, log=None, new_sid=None, pid_alive=None, disk_free=None,
                  session_exists=session_exists, device="this device", systemctl=None, owner=None, gh=None, poll_git=None,
@@ -571,6 +572,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.pm_seen = set()
         self._pm_jobs(jobs, now)
         self._pm_messages(now)
+        self._owner_items(jobs, now)
         self._efficiency(jobs, now)
         for j in jobs:  # a held job the webhook (or a queued complete) marked done
             jid = str(j.get("id")) if isinstance(j, dict) else None

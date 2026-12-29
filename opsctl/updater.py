@@ -21,7 +21,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from fnmatch import fnmatch
 
-from opsctl import claude, codemap, config, instance, proc, revision, settings, state, workspace
+from opsctl import claude, codemap, config, instance, owner_path, proc, revision, settings, state, workspace
 from opsctl.accounts import GitHub
 from opsctl.hub import HubError
 
@@ -1283,13 +1283,16 @@ class Updater:
                     continue
             if board_job:
                 try:
-                    self.hub.set_flag(str(board_job), "helpmee", _cap(
-                        "kit update on %s still fails after a devops fix: %s" % (self.device, line), FLAG_MAX))
+                    reason = _cap("kit update on %s still fails after a devops fix: %s" % (self.device, line), FLAG_MAX)
+                    job = self.hub.job(str(board_job)) or {}
+                    if job.get("state") in ("done", "cancelled") or not owner_path.hand_over(
+                            self.hub, job, "helpmee", reason, dict(self.env, OPSCTL_STATE_DIR=self.sd), waits=False):
+                        self.hub.set_flag(str(board_job), "helpmee", reason)
                     self.say("%s failed again after devops: HELPMEE on job %s" % (key, board_job))
                     done = False
-                except HubError as e:
+                except (HubError, owner_path.Refused) as e:
                     self.say("could not set HELPMEE on job %s: %s" % (board_job, e))
-                    done = isinstance(e.body, dict) and e.body.get("error") == "job_done"  # hub v3.98: a recurrence
+                    done = isinstance(getattr(e, "body", None), dict) and e.body.get("error") == "job_done"  # hub v3.98: a recurrence
                 if not done:
                     tail = "; devops already tried, owner needed"
                     continue

@@ -2,7 +2,7 @@
 import os
 import re
 
-from opsctl import agents, managed, qa, runs, usage, workspace
+from opsctl import agents, managed, owner_path, qa, runs, usage, workspace
 from opsctl.hub import HubError
 from opsctl.listen.common import (AFTER_MERGE_NOTE, AUTO_NOTE, AUTO_RESUMES, AUX_MAX, CI_EVERY, CI_HOLD, CLEARED_FLAGS,
                                   CLEARED_NOTE, ENDED, PARK_EVERY, PARKABLE, UNPARKED_NOTE, _add_dirs, _open_questions)
@@ -143,7 +143,7 @@ class StagesMixin:
         (_qualifier_steven; on a PLAN job only the PM, and only his two questions)."""
         if s.get("role") == "qualifier" and isinstance(job, dict) and job.get("state") == "needs_answers":
             self.qsteven[jid] = {"questions": [q.get("id") for q in _open_questions(job)
-                                               if q.get("audience") == "owner"], "at": now}
+                                               if owner_path.owner_text(q)], "at": now}
 
     def _ended(self, jid, s, rc, now):
         self.after_merge_wait.pop(jid, None)

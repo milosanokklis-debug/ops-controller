@@ -27,7 +27,7 @@ import sys
 import time
 from types import SimpleNamespace
 
-from opsctl import claude, progress, qa, state, sweep
+from opsctl import claude, owner_path, progress, qa, state, sweep
 from opsctl.listen.common import AUX_MAX, AUX_TRIES
 from opsctl.hub import HubError, quota_line, seconds
 from opsctl.usage import utc
@@ -47,9 +47,9 @@ def _active(job, kind):
     return None
 
 
-def _open(job, audience=None):
-    return [q for q in job.get("questions") or []
-            if q.get("answer") is None and (audience is None or q.get("audience") == audience)]
+def _asks_owner(job):
+    """A question waits for the owner, or for the PM who asks him."""
+    return any(q.get("answer") is None and owner_path.owner_text(q) for q in job.get("questions") or [])
 
 
 def verdict(job, slot, aux, now, mtime, gone=None, waiting_on_purpose=False, ci_fixing=False,
@@ -57,7 +57,7 @@ def verdict(job, slot, aux, now, mtime, gone=None, waiting_on_purpose=False, ci_
     """Why the job is stuck, or None. ci_fixing: the listener is fixing this review job's CI (its Builder is dead
     on purpose until the checks are green). resume_queued: its Builder's resume waits for a build slot."""
     st = job.get("state")
-    if st in OWNER_WAIT or _open(job, "owner") or _active(job, "stalled") or _active(job, "devops") \
+    if st in OWNER_WAIT or _asks_owner(job) or _active(job, "stalled") or _active(job, "devops") \
             or _active(job, "helpmee") or _active(job, "usage") or (slot or {}).get("state") in ("usage", "login"):
         return None
     q = _active(job, "question")
@@ -190,6 +190,7 @@ def run(hub, state_dir, now, out=None, mtime=os.path.getmtime, pid_alive=None, e
     busy = li.get("busy_repos") if isinstance(li.get("busy_repos"), list) else []
     blocked = li.get("build_blocked") if isinstance(li.get("build_blocked"), list) else []
     queued = li.get("resume_blocked") if not stale and isinstance(li.get("resume_blocked"), list) else []
+    kept = set() if stale else owner_path.holds(state_dir)
     n = 0
     for j in jobs or []:
         if not isinstance(j, dict) or j.get("flow") != "v3":
@@ -197,6 +198,8 @@ def run(hub, state_dir, now, out=None, mtime=os.path.getmtime, pid_alive=None, e
         if li.get("lane") and j.get("lane") not in (None, li["lane"]):
             continue
         jid = str(j.get("id"))
+        if jid in kept:  # something of it waits for the PM: the same as an open HELPMEE
+            continue
         held = not stale and j.get("state") == "approved" and bool(
             li.get("build_full") or li.get("update_hold") or jid in blocked or set(busy) & _job_repos(j, owner)
             or (li.get("project_capped") and (j.get("project_id") or j.get("section_key"))))

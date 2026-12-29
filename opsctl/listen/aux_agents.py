@@ -62,13 +62,13 @@ class AuxMixin:
                        "started_at": now, "cwd": cwd, "log": getattr(h, "out_path", None),
                        "agent": agents.agent_name(role, job), **({"board": board, "problem": problem} if board else {})}
         self.aux_handles[k] = h
-        self._run_row(role, jid, self.aux[k]["log"], now, agent=self.aux[k]["agent"])
-        self.log("job %s: %s started (%s, try %d)" % (jid, role, key, self.tries[key]))
-        if role == "pm":  # `opsctl pm` in the run reads its record (state.pm_run), maybe before this tick ends
+        if role == "pm":  # `opsctl pm` in the run reads its record (state.pm_run), maybe before the hub call below ends
             try:
                 self._save(now)
             except OSError as e:  # the run is live and still has to be counted; the save at the end of the tick is next
                 self.log("job %s: the record of its pm is not saved yet: %s" % (jid, e))
+        self._run_row(role, jid, self.aux[k]["log"], now, agent=self.aux[k]["agent"])
+        self.log("job %s: %s started (%s, try %d)" % (jid, role, key, self.tries[key]))
         return h
 
     def _escalate(self, jid, q, why):

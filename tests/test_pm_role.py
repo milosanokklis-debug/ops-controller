@@ -182,7 +182,10 @@ class PmRunsTest(Case):
 
     def test_the_record_of_a_run_is_on_disk_when_the_launch_returns(self):
         """opsctl pm reads it, and a fast run may call that before the listener's tick ends."""
-        self.L._launch_aux("j1", "pm", job(), T0, "pm:message:7", "x", problem="j1:message")
+        at_hub_call = []
+        with mock.patch.object(self.L, "_run_row", lambda *a, **kw: at_hub_call.append(state.load(self.sd))):
+            self.L._launch_aux("j1", "pm", job(), T0, "pm:message:7", "x", problem="j1:message")
+        self.assertIn("j1:pm", at_hub_call[0]["listener"]["aux"])  # a slow hub does not delay it
         saved = state.load(self.sd)["listener"]["aux"]["j1:pm"]
         self.assertEqual((saved["role"], saved["pid"], saved["key"], saved["board"], saved["job_id"], saved["problem"]),
                          ("pm", 100, "pm:message:7", "general-personal", "j1", "j1:message"))

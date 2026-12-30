@@ -1016,11 +1016,16 @@ class OwnerItems(PmCase):
 
     def test_a_login_in_plain_words_is_the_owners_too(self):
         for text in ("HELPMEE: no Stripe login on this PC", "Please log in to npm on the PC", "the GitHub sign-in has expired",
-                     "The shop needs a sign-in", "we are not logged in at Vercel", "sign in again on the site"):
+                     "The shop needs a sign-in", "we are not logged in at Vercel", "sign in again on the site",
+                     "1. Open the Stripe dashboard and log in with your account", "HELPMEE: a login",
+                     "HELPMEE: the owner must log in", "HELPMEE: only the owner can sign in with his Google account",
+                     "Please log into Vercel on the PC", "claude login: run it on the PC",
+                     "HELPMEE: Vercel asks for the 2FA code", "The login page of Vercel waits for the owner",
+                     "the login test is red: Stripe wants a new login", "npm asks for a one-time password"):
             for ref in (self.waiting("helpmee", text), self.waiting("question", text), self.kept("owner-step", text, {})):
                 with self.subTest(text=text, ref=ref):
                     self.assertIn("login", self.refused(*self.answer(ref), board=STANDING))
-        for text in ("the login test is slow", "which colour has the sign-in button?"):
+        for text in ("the login test is slow", "which colour has the sign-in button?", "see the logs in /var/log"):
             self.done(*self.answer(self.waiting("helpmee", text)), board=STANDING)
 
     def test_the_pm_settles_what_is_not_the_owners(self):

@@ -79,10 +79,13 @@ def has_pm(hub, job, env):
 
 
 def _asked(job, text):
-    """The PM or the owner has this already: a question still open, or a HELPMEE. What was raised has the PM's note after it."""
+    """The PM or the owner has this very item already: a question still open, or a HELPMEE raise_to_owner wrote (the PM's note after
+    the text, or before it). Words that only occur in another item are no match: that item would be lost."""
+    def raised(reason):
+        return reason.startswith(text) and RAISED.match(reason, len(text)) \
+            or RAISED.match(reason) and reason.partition("\n\n")[2] == text
     return any(q.get("answer") is None and (owner_text(q) + "\n\nPM").startswith(text + "\n\nPM") for q in job.get("questions") or []) \
-        or any(f.get("kind") == "helpmee" and not f.get("cleared_at") and RAISED.search(str(f.get("reason"))) and text in f["reason"]
-               for f in job.get("flags") or [])
+        or any(f.get("kind") == "helpmee" and not f.get("cleared_at") and raised(str(f.get("reason"))) for f in job.get("flags") or [])
 
 
 def hand_over(hub, job, kind, text, env, args=None, waits=True):

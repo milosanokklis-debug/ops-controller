@@ -297,6 +297,21 @@ class JobCommands(Commands):
         self.run_(*ask)
         self.assertEqual(self.to_pm(), [])
 
+    def test_another_item_whose_words_are_in_a_raised_helpmee_reaches_the_pm(self):
+        self.w.jobs[self.jid]["state"] = "awaiting_approval"
+        for kind, text in (("helpmee", "server A has its disk full and needs a new one"),
+                           ("connection", "connection lane-x: the disk full")):
+            owner_path.raise_to_owner(self.hub, {"job": self.jid, "kind": kind, "text": text}, "Pay for the bigger server: disk full")
+            for other in ("disk full", text[:20], "Pay for the bigger server: disk full"):
+                with self.subTest(kind=kind, other=other):
+                    self.run_("devops", "flag", "set", "--kind", "helpmee", "--reason", other)
+                    ((name, item),) = owner_path.items(self.sd).items()
+                    self.assertEqual(item["text"], other)
+                    owner_path.drop(self.sd, name)
+            self.run_("devops", "flag", "set", "--kind", "helpmee", "--reason", text)
+            self.assertEqual(owner_path.items(self.sd), {})
+            self.w._clear_flag(self.jid, "helpmee", "person:owner")
+
     def test_steven_answers_nothing_that_waits_for_the_pm(self):
         self.building()
         for kind in owner_path.OWNER_ONLY + ("imagegen", "helpmee", "question"):

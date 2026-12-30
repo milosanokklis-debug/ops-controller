@@ -806,7 +806,7 @@ hold the commit (GitHub keeps `refs/pull/*`) and the branch's open PR, which the
 commit's message or files. The owner approves exactly that, once, on the site or by telling his lane console (hub v3.112):
 `opsctl console ref-deletion list` and `approve <request> --ref --commit --words`, in an owner turn, with the words he typed
 in that turn. The hub checks the turn, the words, the ref, the tip and the commit; opsctl's own checks only save a call. A
-message relayed by voice does not count, and declining or moving a branch back stays on the site. The same `branch_repair`
+message the Concierge relays does not count, and declining or moving a branch back stays on the site. The same `branch_repair`
 command and child carry it out (`opsctl/ref_delete.py`):
 1. It reads the ref and the default branch from GitHub and stops when the ref is not at the approved object.
 2. It writes a git bundle of the ref from a full clone to `<state dir>/ref-backups/` (0700, files 0600) and checks it: an

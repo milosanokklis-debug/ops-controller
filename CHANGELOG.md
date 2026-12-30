@@ -1,9 +1,9 @@
 # Changelog
 
 ## Unreleased
-- The hub and lane consoles can pass on your approval of a waiting branch or backup tag deletion. Tell the console in
-  writing; it shows you the repo, the full ref and the commit, and approves with your own words from that turn
-  (`opsctl console ref-deletion list` and `approve`). Spoken messages do not count, and declining stays on the website.
+- The hub and lane consoles can pass on your approval of a waiting branch or backup tag deletion. Tell the console
+  yourself; it shows you the repo, the full ref and the commit, and approves with your own words from that turn
+  (`opsctl console ref-deletion list` and `approve`). A message the Concierge relays does not count, and declining stays on the website.
   Needs hub v3.112 (job 1ff85a05).
 - A run reports only its own cost. A run without a result line reports none (it was 0), and a resumed session whose first
   result has only the session's total reports none instead of counting the earlier runs again. The listener and the

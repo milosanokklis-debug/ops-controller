@@ -373,7 +373,7 @@ def _deletion(r):
         lines.append("tag object: " + r["tip"])
     if r.get("pull"):
         lines.append("closes PR: " + r["pull"])
-    return "\n".join(lines + ["why: " + r["why"]])
+    return "\n".join(lines + ["why: " + " ".join(r["why"].split())])
 
 
 def _connection_line(c):

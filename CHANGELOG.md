@@ -4,7 +4,7 @@
 - Every new job gets a priority on purpose. `opsctl console create`, `console project schedule`, `concierge create`,
   `pm new-job` and `project new-job` refuse without `--priority <0-3>` and print the rule (`opsctl docs guide`); a plan's new
   sections each name a `priority`. A held job now follows the hub's queue: long-waiting jobs rise a level per 24 hours, at
-  most to 1, and restarted jobs go first in their level. Needs hub v3.121 for the levels, the section and schedule
+  most to 1, and restarted jobs go first in their level. Needs hub v3.122 for the levels, the section and schedule
   priorities and the Concierge's; with an older hub held jobs keep the old order (job 1c5cda64).
 - A run reports only its own cost. A run without a result line reports none (it was 0), and a resumed session whose first
   result has only the session's total reports none instead of counting the earlier runs again. The listener and the

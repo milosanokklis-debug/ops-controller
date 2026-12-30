@@ -392,7 +392,7 @@ def _section_priorities(p, sections):
         key = s.get("key")
         if "priority" in s or key not in stored:
             priorities.check(s.get("priority"), "the `priority` of section %s" % key)
-        elif stored[key] is not None:  # a hub before v3.121 has none
+        elif stored[key] is not None:  # a hub before v3.122 has none
             s["priority"] = stored[key]
 
 

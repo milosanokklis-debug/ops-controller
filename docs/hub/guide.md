@@ -50,7 +50,7 @@ AUTO project sections itself. A failed run or an expired lease puts a `building`
 
 ## Priority and the queue
 
-Every new job needs a priority (`--priority <0-3>`): 0 critical: the hub or a lane is down, a security hole, data loss, wrong live data;
+Every new job needs a priority (`--priority <0-3>`; a plan's sections: a `priority` each): 0 critical: the hub or a lane is down, a security hole, data loss, wrong live data;
 1 important: an important fix, or something that blocks other work; 2 normal; 3 nice to have. A priority the owner sets
 always wins; no agent changes it afterwards. Each lane works its queue by level, then restarted jobs, then the oldest.
 The level starts at the priority and rises one for each full 24 hours the job waits for an agent, at most to 1; only a
@@ -63,7 +63,7 @@ Light: one agent with a self-review checklist. Critical: a correctness reviewer 
 then the verifier at the PR head; the Builder records both results with `opsctl job review`.
 
 A handoff with `Proof:` lines needs the evidence of each step recorded (`opsctl job proof run`, `proof add`); `opsctl job
-proof check` names what is missing. An answer that says "works" or "fixed", a Devops fix and an auditor finding need one too.
+proof check` names what is missing. An answer that says "works" or "fixed", a Devops fix and an auditor finding need a proof file too.
 
 A step or Done-when item that only the merged code can prove starts with `(after merge)` in the handoff. The gate before
 the merge skips it, and the job stays in `review` until it has a passing proof, recorded after every PR is merged. The

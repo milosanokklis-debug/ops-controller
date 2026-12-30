@@ -2,8 +2,12 @@
 import io
 import json
 import os
+import tempfile
 import unittest
 from unittest import mock
+
+from opsctl import owner_path
+from opsctl.hub import HubError
 
 try:
     from opsctl import console_cli
@@ -76,6 +80,86 @@ class TestAnswerInEventTurn(Case):
         rc, out = self.run_cli("approve", "j-1", env=self.env("event"))
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.hub.calls, [(TOKEN, "POST", "/console/jobs/j-1/approve", {})])
+
+
+class TestEventTurnOnABoardWithAPm(Case):
+    """Job aa34a934: an event turn's reply and flags reach the owner, so on a board with a project manager (PM) neither
+    brings him what the PM has not raised."""
+
+    def setUp(self):
+        super().setUp()
+        self.job = {"id": "j-1", "flow": "v3", "state": "awaiting_approval", "drive": "auto", "project_id": "p-1",
+                    "project_role": "section", "questions": [], "flags": []}
+        self.device = mock.Mock()
+        self.device.job.side_effect = lambda jid: self.job
+        self.device.project_mode.return_value = "managed"
+        p = mock.patch.object(console_cli, "_device", return_value=self.device, create=True)
+        p.start()
+        self.addCleanup(p.stop)
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.sd = d.name
+
+    def turn(self, *argv, turn="event"):
+        return self.run_cli(*argv, env={"PATH": "/bin", "OPS_CONSOLE_TOKEN": TOKEN, "OPS_CONSOLE_LANE": "personal",
+                                        "OPSCTL_STATE_DIR": self.sd, "OPS_CONSOLE_TURN": turn})
+
+    FLAG = ("flag", "j-1", "helpmee", "the handoff leaves out the CSV export")
+    SENT = [(TOKEN, "POST", "/console/jobs/j-1/flags", {"kind": "helpmee", "reason": FLAG[3]})]
+
+    def test_a_helpmee_goes_to_the_pm(self):
+        rc, out = self.turn(*self.FLAG)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.hub.calls, [])
+        self.assertEqual([(i["job"], i["kind"], i["text"]) for i in owner_path.items(self.sd).values()],
+                         [("j-1", "helpmee", self.FLAG[3])])
+        self.assertIn("the project manager has it now", out)
+
+    def test_on_a_standing_board_with_a_pm_too(self):
+        self.job.update(project_id=None, project_role=None, board_id="personal-coding")
+        with mock.patch.object(owner_path, "has_pm", return_value=True):
+            rc, out = self.turn(*self.FLAG)
+        self.assertEqual((rc, self.hub.calls, len(owner_path.items(self.sd))), (0, [], 1), out)
+
+    def test_without_a_pm_or_in_an_owner_turn_it_is_set_as_before(self):
+        for mode, turn in (("classic", "event"), ("managed", "owner")):
+            with self.subTest(mode=mode, turn=turn):
+                self.hub.calls.clear()
+                self.device.project_mode.return_value = mode
+                rc, out = self.turn(*self.FLAG, turn=turn)
+                self.assertEqual((rc, self.hub.calls), (0, self.SENT), out)
+                self.assertEqual(owner_path.items(self.sd), {})
+
+    def test_another_flag_is_set_as_before(self):
+        rc, out = self.turn("flag", "j-1", "devops", "the unit fails")
+        self.assertEqual((rc, len(self.hub.calls)), (0, 1), out)
+        self.device.job.assert_not_called()
+
+    def test_an_unreadable_board_sends_nothing(self):
+        self.device.project_mode.side_effect = HubError("no hub")
+        rc, out = self.turn(*self.FLAG)
+        self.assertEqual((rc, self.hub.calls), (1, []), out)
+
+    def test_the_turn_does_not_see_what_waits_for_the_pm(self):
+        waits = {"id": "q-1", "audience": "steven", "text": owner_path.mark("question", "Which colour?"), "answer": None}
+        other = {"id": "q-2", "audience": "steven", "text": "Which port?", "answer": None}
+        raised = {"id": "q-3", "audience": "owner", "text": "Pay for it?", "answer": None}
+        flags = [{"kind": "question", "reason": waits["text"]}, {"kind": "devops", "reason": "x"}]
+        job = dict(self.job, questions=[waits, other, raised], flags=flags)
+        for argv, reply in ((("job", "j-1"), job), (("jobs",), [job]), (("jobs",), {"jobs": [job], "next_cursor": None})):
+            with self.subTest(argv=argv, reply=type(reply).__name__):
+                self.hub.replies = [(200, json.loads(json.dumps(reply)))]
+                rc, out = self.turn(*argv)
+                self.assertEqual(rc, 0, out)
+                self.assertNotIn("Which colour?", out)
+                for seen in ("Which port?", "Pay for it?", "devops", "waits_for_pm"):
+                    self.assertIn(seen, out)
+        self.hub.replies = [(200, job)]
+        self.assertIn("Which colour?", self.turn("job", "j-1", turn="owner")[1])
+
+    def test_a_job_with_nothing_for_the_pm_is_printed_as_it_is(self):
+        self.hub.replies = [(200, self.job)]
+        self.assertEqual(json.loads(self.turn("job", "j-1")[1]), self.job)
 
 
 class TestRoutes(Case):

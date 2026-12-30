@@ -40,7 +40,8 @@ def _reaches_owner(call):
 
 
 def ways():
-    """{(file, function)} of every call in opsctl/ that can reach the owner; the hub client itself only carries them."""
+    """{(file, function)} of every call in opsctl/ that can reach the owner; the hub client itself only carries them.
+    The lane console posts to the flag route itself, without the hub client's set_flag."""
     found = set()
     for path in glob.glob(os.path.join(ROOT, "opsctl", "**", "*.py"), recursive=True):
         name = os.path.relpath(path, ROOT)
@@ -49,7 +50,8 @@ def ways():
         with open(path) as f:
             tree = ast.parse(f.read())
         for fn in ast.walk(tree):
-            if isinstance(fn, ast.FunctionDef) and any(isinstance(n, ast.Call) and _reaches_owner(n) for n in ast.walk(fn)):
+            if isinstance(fn, ast.FunctionDef) and any(
+                    isinstance(n, ast.Call) and _reaches_owner(n) or _constant(n) == "/flags" for n in ast.walk(fn)):
                 found.add((name, fn.name))
     return found
 

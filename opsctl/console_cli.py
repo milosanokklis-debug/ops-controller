@@ -8,7 +8,8 @@ the project in a data block and `project note` logs a note in it. There (OPS_CON
 "project link missing" unless the hub's answer is a change job of that project.
 `opsctl console attach` stores images on the website and posts one console message that shows them.
 `answer` is refused in an event turn (OPS_CONSOLE_TURN=event), for every question and drive: the hub stores it as
-`console:<lane>`, which readers take for the owner's words.
+`console:<lane>`, which readers take for the owner's words. An event turn's reply is a push to the owner, so on a board with
+a project manager its HELPMEE goes to the manager and `job` and `jobs` leave out what waits for the manager.
 `opsctl console connections attach|remove` changes this PC's lane profile, not the hub, and only in an owner turn.
 `opsctl console connections` prints one line per connection instead: lane/device name: state, error and fix.
 Exit 0 done, 1 hub refusal or hub unreachable, 2 refused here (bad usage or no token; nothing was sent).
@@ -19,7 +20,7 @@ import os
 import sys
 from urllib.parse import quote, urlencode
 
-from opsctl import attachments, lane_mcp, settings
+from opsctl import attachments, lane_mcp, owner_path, settings
 from opsctl.agents import AUDITORS, data_block
 from opsctl.hub import FLAGS, HubError
 from opsctl.jobcli import Refused, _Parser
@@ -251,6 +252,23 @@ def _hub(env):
     return ConsoleHub(cli=config.hub_cli(env), env=env)
 
 
+def _device(env):
+    from opsctl import config
+    from opsctl.hub import CliHub
+    return CliHub(cli=config.hub_cli(env), env=env)
+
+
+def _without_pm_items(data):
+    """What GET job or jobs returned, without the open questions that wait for a project manager and their flags."""
+    for job in data if isinstance(data, list) else data.get("jobs") or [data]:
+        questions, flags = job.get("questions") or [], job.get("flags") or []
+        waiting = [q for q in questions if q.get("answer") is None and owner_path.marked(q)]
+        if waiting:
+            job["questions"] = [q for q in questions if q not in waiting]
+            job["flags"] = [f for f in flags if f.get("kind") != "question" or not owner_path.MARK.match(str(f.get("reason")))]
+            job["waits_for_pm"] = len(waiting)
+
+
 def main(argv, env=None, out=None, hub=None, stdin=None):
     env = dict(os.environ if env is None else env)
     out, stdin, hub = out or sys.stdout, stdin or sys.stdin, hub or _hub
@@ -260,7 +278,8 @@ def main(argv, env=None, out=None, hub=None, stdin=None):
             raise Refused("a command is needed (opsctl console --help)")
         project = env.get("OPS_CONSOLE_PROJECT")
         lane = env.get("OPS_CONSOLE_LANE")
-        if a.cmd == "answer" and env.get("OPS_CONSOLE_TURN") == "event":
+        event = env.get("OPS_CONSOLE_TURN") == "event"
+        if a.cmd == "answer" and event:
             raise Refused("an event turn never answers a question (no owner is in it): leave the question open for "
                           "the owner")
         attaches = a.cmd == "connections" and a.action in ("attach", "remove")
@@ -290,8 +309,13 @@ def main(argv, env=None, out=None, hub=None, stdin=None):
             hub(env).turn(token).append([{"kind": "text", "body": {"text": text}}])
         return attachments.attach(a.images, a.caption, "/api/ops/console-attachments", {"lane": lane}, post, env, out)
     try:
+        if event and a.cmd == "flag" and a.kind == "helpmee":
+            device = _device(env)
+            if owner_path.hand_over(device, device.job(a.id), "helpmee", a.reason, env, waits=False):
+                out.write("%s. Do not ask the owner in your reply\n" % owner_path.HANDED)
+                return 0
         status, data = hub(env).turn(token).call(method, path, body)
-    except HubError as e:
+    except (HubError, Refused) as e:
         out.write("opsctl console: %s\n" % e)
         return 1
     if not 200 <= status < 300:
@@ -301,6 +325,8 @@ def main(argv, env=None, out=None, hub=None, stdin=None):
             out.write("opsctl console: no such job in this lane, or the hub is older than %s: update the hub\n"
                       % HUB_SINCE[a.cmd])
         return 1
+    if event and a.cmd in ("job", "jobs"):
+        _without_pm_items(data)
     if a.cmd == "create" and project:
         d = data if isinstance(data, dict) else {}
         if d.get("project_id") != project or d.get("project_role") != "change":

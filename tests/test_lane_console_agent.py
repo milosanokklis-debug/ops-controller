@@ -229,6 +229,11 @@ class TestEventsAgentNeverAnswers(unittest.TestCase):
         self.assertRegex(text, r"Never answer any question, for any drive")
         self.assertRegex(text, r"(?i)report open questions and leave them for BigBossSteven or the owner")
 
+    def test_aa34a934_what_the_project_manager_has_is_not_put_to_the_owner(self):
+        text = " ".join(agent_text("lane-console-events.md").split())
+        self.assertRegex(text, r"`waits_for_pm`, leave it out of your reply: only the manager asks the owner")
+        self.assertNotIn("flag the rest to the owner", text)
+
     def test_76d428b2_the_design_names_the_turn_variable(self):
         with open(os.path.join(ROOT, "docs", "design.md")) as f:
             self.assertIn("OPS_CONSOLE_TURN", f.read())

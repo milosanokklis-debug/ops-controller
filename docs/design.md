@@ -990,7 +990,9 @@ sudo, no deny list).
 - Event turns never answer a question, for any drive: the answer would be stored as `console:<lane>` and read as the
   owner's. The listener sets `OPS_CONSOLE_TURN` (`event` or `owner`) from the claim's kind, and `opsctl console answer`
   refuses in an `event` turn. The check is in opsctl, not the hub, which stores a Concierge-relayed owner message as
-  an event turn; a process that unsets the variable or calls the hub itself is not stopped.
+  an event turn; a process that unsets the variable or calls the hub itself is not stopped. On a board with a project
+  manager an `event` turn's HELPMEE goes to the manager, and `opsctl console job` and `jobs` leave out what waits for the
+  manager and say how many (`waits_for_pm`): the turn's reply is a push to the owner.
 - Wake rules: on an event claim the listener reads `GET /console/jobs` once. An event starts a model run only when
   its job has `created_by` `console:<lane>` (or `created_by` `service:hub` with `project_role` `section`: a project
   section the hub created in the lane), `drive` auto and a current state of draft, qualifying, needs_answers or

@@ -2,12 +2,12 @@
 
 ## Unreleased
 - Only the project manager (PM) raises something to you, on every AI-managed project and standing board that has one. What
-  a Builder, BigBossSteven, Devops, the listener or the hub would have sent you now goes to the PM. It settles what it may
-  and sends you the rest in one message: what is needed, why, what was tried and what it recommends. What only you decide
-  (money, deleting data, secrets, logins, a new repo, a changed goal, art direction) still always reaches you, with the
-  same buttons. When the PM cannot run you get one notice per board with what waits, and nothing is lost. Boards without a
-  PM work as before. `opsctl pm escalate` now needs `--why`, `--tried` and `--recommend`. Needs hub v3.122; with an older
-  hub, what it cannot hold for the PM goes to you as before (job aa34a934).
+  a Builder, BigBossSteven, Devops, the listener, a lane console's event turn or the hub would have sent you now goes to
+  the PM. It settles what it may and sends you the rest in one message: what is needed, why, what was tried and what it
+  recommends. What only you decide (money, deleting data, secrets, logins, a new repo, a changed goal, art direction) still
+  always reaches you, with the same buttons. When the PM cannot run you get one notice per board with what waits, and
+  nothing is lost. Boards without a PM work as before. `opsctl pm escalate` now needs `--why`, `--tried` and `--recommend`.
+  Needs hub v3.122; with an older hub, what it cannot hold for the PM goes to you as before (job aa34a934).
 - A run reports only its own cost. A run without a result line reports none (it was 0), and a resumed session whose first
   result has only the session's total reports none instead of counting the earlier runs again. The listener and the
   consoles keep over a restart whether a run was resumed. The cost in the evidence of a slow or repeating job is the hub's

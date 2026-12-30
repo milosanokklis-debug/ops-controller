@@ -89,6 +89,15 @@ class LocalOnlyTest(Case):
             self.assertEqual(rc, 2, out)
         self.assertFalse(os.path.exists(out_dir))
 
+    def test_fc49e3f2_timeout_must_be_a_positive_number(self):
+        page = os.path.join(self.site, "index.html")
+        write(page, "<!doctype html><title>t</title>\n")
+        for name, out in (("shoot.mjs", "shots"), ("render.mjs", "x.png")):
+            for value in (["abc"], ["0"], []):
+                with self.subTest(name=name, value=value), mock.patch.dict(os.environ, CHROME_BIN="/bin/false"):
+                    rc, text = self.tool(name, page, os.path.join(self.tmp.name, out), "--timeout", *value, timeout=30)
+                    self.assertEqual(rc, 2, text)
+
     def test_AC_3_5_chrome_starts_without_the_os_keyring(self):
         """A locked desktop keyring makes headless Chrome hang on external requests."""
         fake = os.path.join(self.tmp.name, "chrome")
@@ -185,6 +194,29 @@ class LaunchCleanupTest(Case):
         self.assertLess(time.monotonic() - started, 10)
         self.assertEqual(p.stdout.strip(), "true no reply to Runtime.evaluate within 2 s", p.stderr)
         self.assert_nothing_left(prefix)
+
+    def test_fc49e3f2_a_hung_page_ends_at_the_time_limit(self):
+        page = os.path.join(self.site, "index.html")
+        write(page, "<!doctype html><title>t</title><h1>x</h1>"
+                    "<script>onload = () => setTimeout(() => { for (;;) {} }, 300)</script>\n")
+        shots, prefix = os.path.join(self.tmp.name, "shots"), os.path.join(self.tmp.name, "uiforge-")
+        self.addCleanup(lambda: [os.kill(pid, signal.SIGKILL) for pid in procs_naming(prefix)])
+        for name, out in (("shoot.mjs", shots), ("render.mjs", os.path.join(self.tmp.name, "x.png"))):
+            with self.subTest(name):
+                p = run_tree([NODE, os.path.join(TOOLS, name), page, out, "--timeout", "8"], 30,
+                             env=dict(os.environ, TMPDIR=self.tmp.name))
+                self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+                self.assertIn("over the time limit of 8 s", p.stdout + p.stderr)
+                self.assert_nothing_left(prefix)
+        with open(os.path.join(shots, "report.json")) as f:
+            self.assertEqual(json.load(f)["fatal"], "over the time limit of 8 s")
+
+    def test_fc49e3f2_a_good_render_ends_promptly(self):
+        scene, out = os.path.join(self.site, "scene.html"), os.path.join(self.tmp.name, "x.png")
+        write(scene, "<!doctype html><title>t</title><h1>x</h1>\n")
+        rc, text = self.tool("render.mjs", scene, out, timeout=30)
+        self.assertEqual(rc, 0, text)
+        self.assertTrue(os.path.getsize(out))
 
     def test_AC_3_5_external_requests_are_blocked_and_reported(self):
         write(os.path.join(self.site, "index.html"), "<!doctype html><html lang=en><title>t</title><h1>x</h1>"

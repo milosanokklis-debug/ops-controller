@@ -22,45 +22,53 @@ def _answered(job):
 class StagesMixin:
     """Methods of Listener (opsctl/listener.py); no __init__, no state of its own."""
 
-    def _fresh_qualifier(self, jid, job, now, note=None, model=None, fail_job=True):
+    def _fresh_qualifier(self, jid, job, now, note=None, model=None, fail_job=True, source=None):
         """A later Qualifier stage: a new session seeded from the job (its prompt holds the answers, progress and
         stored handoff); resuming would replay the whole earlier history."""
         extra = "## Why you are running again (from the listener)\n%s" % "\n".join(x for x in (note, FRESH) if x)
         if agents.is_plan(job):
             extra = "\n\n".join(x for x in (extra, self._chat_seed(jid, job)) if x)
-        return self.launch(jid, "qualifier", job, now, text=agents.prompt("qualifier", job, extra=extra, env=self.env), model=model,
-                           fail_job=fail_job)
+        text = agents.prompt("qualifier", job, extra=extra, env=self.env, **source or {})
+        return self.launch(jid, "qualifier", job, now, text=text, model=model, fail_job=fail_job, source=source)
 
     def _relaunch(self, jid, s, job, now, answered=(), note=None, fail_job=True):
         """Resume the slot's session when it exists here, else start a fresh one from the progress log and branch.
-        The Qualifier always starts fresh. A Builder started from the role table goes on from it, whatever the project's
-        mode or the table says now. fail_job: a failed launch completes the job failed (see launch)."""
+        The Qualifier always starts fresh. A session started from the role table goes on from it, whatever the project's
+        mode or the table says now; only a Qualifier's job that moved to another board starts as that board's.
+        fail_job: a failed launch completes the job failed (see launch)."""
         role, sid = s["role"], s.get("session_id")
         source = {k: True for k in ("managed", "table") if s.get(k)}
+        if role == "qualifier" and s.get("project", job.get("project_id")) != job.get("project_id"):
+            try:
+                source = {"managed": True} if self._in_managed(role, job, now) else {}
+            except HubError as e:
+                self.log("job %s: moved to project %s, which cannot be read: not started yet: %s" % (jid, job["project_id"], e))
+                return
         extra = ("## Why you are running again (from the listener)\n%s" % note) if note else None
         seen = list(s.get("seen_q") or []) + [q.get("id") for q in answered]
         if role == "qualifier":
-            h = self._fresh_qualifier(jid, job, now, note=note, model=s.get("model"), fail_job=fail_job)
+            h = self._fresh_qualifier(jid, job, now, note=note, model=s.get("model"), fail_job=fail_job,
+                                      source=source)
         elif sid and self.session_exists(s.get("cwd"), sid):
-            text = agents.resume_prompt(role, job, answered=answered, extra=extra, qa=self._qa_on(job), env=self.env,
+            text = agents.resume_prompt(role, job, answered=answered, extra=extra, qa=self._qa_said(job, now), env=self.env,
                                         **source)
             h = self.launch(jid, role, job, now, resume=sid, text=text, fail_job=fail_job, source=source)
         else:
             more = agents.resume_prompt(role, job, answered=_answered(job), extra=extra,
-                                        qa=self._qa_on(job), env=self.env, **source)
+                                        qa=self._qa_said(job, now), env=self.env, **source)
             h = self.launch(jid, role, job, now, text=agents.prompt(role, job, extra=more, env=self.env,
-                                                                    qa=self._qa_on(job), **source),
+                                                                    qa=self._qa_said(job, now), **source),
                             fail_job=fail_job, source=source)
         if h is not None:
             self.slots[jid]["seen_q"] = sorted(set(seen) | set(self.slots[jid].get("seen_q") or []))
 
-    def _run_row(self, role, jid, log, started, ended=None, killed=False, agent=None):
+    def _run_row(self, role, jid, log, started, ended=None, killed=False, agent=None, resumed=False):
         """Tell the hub about a run (v3.18, counts only). Never raises; no log path, no row. agent: the one the run's
         record keeps from its start; without it the job's, or the role's default when the job is not known."""
         try:
             if not agent and role in agents.ROLES:
                 agent = agents.agent_name(role, self.jobs.get(jid))
-            body = runs.run_report(role, jid, log, started, ended, None, killed, agent=agent)
+            body = runs.run_report(role, jid, log, started, ended, None, killed, agent=agent, resumed=resumed)
             if body is not None and self.hub.post_run(body) is False:
                 self.log("job %s: run row for the %s refused by the hub (an old hub has no /runs)" % (jid, role))
         except Exception as e:  # noqa: BLE001  # a report must never stop the poll
@@ -92,8 +100,20 @@ class StagesMixin:
             s = self.slots.get(jid)
             if s is None:
                 continue
-            self._run_row(s.get("role"), jid, s.get("log"), s.get("started_at"), now, rc < 0, s.get("agent"))
+            self._run_row(s.get("role"), jid, s.get("log"), s.get("started_at"), now, rc < 0, s.get("agent"),
+                          s.get("resumed", False))
+            if s.get("managed") and s.get("role") == "builder":
+                self._memory_note(jid, h.memory_note())
             self._ended(jid, s, rc, now)
+
+    def _memory_note(self, jid, note):
+        if not note:
+            return
+        self.log("job %s: Builder %s" % (jid, note))
+        try:
+            self.hub.progress(jid, "Builder " + note)
+        except HubError as e:
+            self.log("job %s: memory note not posted: %s" % (jid, e))
 
     def _try_back(self, a):
         """The usage limit or the Claude login stopped the aux run: its try comes back, the trigger runs it again."""
@@ -120,9 +140,9 @@ class StagesMixin:
         return j
 
     def _qualifier_asked(self, jid, s, job, now):
-        """This device's Qualifier asked the owner (job needs_answers): Steven may answer first, from here."""
-        if (s.get("role") == "qualifier" and isinstance(job, dict) and job.get("state") == "needs_answers"
-                and not agents.is_plan(job)):  # v3.25: a PLAN Qualifier's questions are the owner's alone
+        """This device's Qualifier asked the owner (job needs_answers): the PM or Steven may answer first, from here
+        (_qualifier_steven; on a PLAN job only the PM, and only his two questions)."""
+        if s.get("role") == "qualifier" and isinstance(job, dict) and job.get("state") == "needs_answers":
             self.qsteven[jid] = {"questions": [q.get("id") for q in _open_questions(job)
                                                if q.get("audience") == "owner"], "at": now}
 
@@ -161,7 +181,7 @@ class StagesMixin:
             return
         if known and self._auto_resume(jid, s, job, rc, now):
             return
-        todo = st == "review" and s.get("role") == "builder" and self._qa_on(job) and qa.pending(job)
+        todo = st == "review" and s.get("role") == "builder" and qa.pending(job)
         why = ("its QA Kevin request for %s@%s pending" % (todo[0][0], todo[0][1][:12])) if todo else "the job still %s" % st
         s.update(state="dead", dead_at=now, why="exited (rc %s) with %s" % (rc, why))
         if s.get("role") == "builder":
@@ -275,7 +295,7 @@ class StagesMixin:
             return False
         if job.get("state") == "building":
             return None if self._merge_held(jid, job, now) else True
-        if job.get("state") != "review" or (self._qa_on(job) and qa.pending(job)):
+        if job.get("state") != "review" or (qa.pending(job) and self._qa_why(job, now)):
             return False
         seen = self._branch_prs(jid, job, now)
         if seen and all(m for _, m, _, _ in seen):
@@ -450,7 +470,7 @@ class StagesMixin:
             return None
         sid = resume or self.new_sid()
         if text is None:
-            text = agents.prompt(role, job, env=self.env, qa=self._qa_on(job), **source)
+            text = agents.prompt(role, job, env=self.env, qa=self._qa_said(job, now), **source)
         plan_q = role == "qualifier" and agents.is_plan(job)
         unread = self._chat_unread(jid, job) if plan_q else []
         if unread:
@@ -460,7 +480,7 @@ class StagesMixin:
         try:
             cmd = agents.command(role, job, cwd=cwd, session_id=None if resume else sid, resume=resume, text=text + rule,
                                  env=self.env, add_dirs=_add_dirs(cwd, overlay), model=model,
-                                 state_dir=self.state_dir, qa=self._qa_on(job), hooks=hooks, **source)
+                                 state_dir=self.state_dir, qa=self._qa_said(job, now), hooks=hooks, **source)
         except ValueError as e:  # a bad session id or tier from the hub
             self.log("job %s: cannot build the %s command: %s" % (jid, role, e))
             if fail_job:
@@ -481,10 +501,13 @@ class StagesMixin:
         chat = plan_q and self._chat_watch(jid, job, h, (overlay or {}).get("GH_TOKEN"))
         self.slots[jid] = {"job_id": jid, "role": role, "pid": getattr(h, "pid", None), "session_id": sid,
                            "cwd": cwd, "model": model, "state": "running", "started_at": now, "dead_at": None,
-                           "repos": self._repos(job), "branch": self._branch(jid, job), "agent": agents.agent_name(role, job),
+                           "resumed": bool(resume), "repos": self._repos(job),
+                           "branch": self._branch(jid, job), "agent": agents.agent_name(role, job),
                            "log": getattr(h, "out_path", None), "seen_q": [q.get("id") for q in _answered(job)]}
         if chat:
             self.slots[jid]["chat"] = True
+        if role == "qualifier":
+            self.slots[jid]["project"] = job.get("project_id")
         self.slots[jid].update(source)
         self._run_row(role, jid, self.slots[jid]["log"], now, agent=self.slots[jid]["agent"])
         try:
@@ -506,37 +529,41 @@ class StagesMixin:
         except HubError:
             pass
 
+    def _in_managed(self, role, job, now):
+        """True when the job runs its role from the role table because its project is AI-managed; HubError when not known."""
+        return bool(agents.table_entry(role, job, managed=True)) and managed.mode(self, job, now) == "managed"
+
     def start_stage(self, jid, role, job, now):
         """Start the job's stage agent. A role of the role table needs the project's mode: while that cannot be read
-        nothing starts and the job is held for the next poll (never held: a local-builder, whose lease lapses, so the
-        hub offers it again)."""
+        nothing starts and the job is held for the next poll (never held: a Qualifier or a local-builder, whose lease
+        lapses, so the hub offers it again)."""
         gap = agents.builder_gap(job) if role == "builder" else None
         if gap:  # only at the stage start: a job already building may be relaunched whatever it was qualified with
             self._refuse_builder(jid, job, gap)
             return None
         try:
-            in_managed = bool(agents.opens(role, "managed")) and managed.mode(self, job, now) == "managed"
+            in_managed = self._in_managed(role, job, now)
         except HubError as e:
             self.log("job %s: project %s not read, so its mode is unknown and the %s is not started: %s"
                      % (jid, job["project_id"], role, e))
-            if agents.agent_name(role, job) != "local-builder":
+            if role == "builder" and agents.agent_name(role, job) != "local-builder":
                 self._queue(jid, job, now)
             return None
         sid = job.get("session_ref")
         line = sid and self.slots.get(jid) is None and self._resumable(job, role, sid)
-        if line and role == "qualifier":
-            m = re.search(r", model (%s)\)" % "|".join(agents.TIERS), line)
-            return self._fresh_qualifier(jid, job, now, model=m and m.group(1))
         from_table = FROM_TABLE + ")" in line if line else agents.opens(agents.agent_name(role, job), "classic")
         if from_table and (line or not in_managed):
             source = {"table": True}
         else:
             source = {"managed": True} if in_managed else {}
+        if line and role == "qualifier":
+            m = re.search(r", model (%s)\)" % "|".join(agents.TIERS), line)
+            return self._fresh_qualifier(jid, job, now, model=m and m.group(1), source=source)
         if line:
             text = agents.resume_prompt(role, job, answered=_answered(job),
-                                        extra=agents.prompt(role, job, env=self.env, qa=self._qa_on(job),
+                                        extra=agents.prompt(role, job, env=self.env, qa=self._qa_said(job, now),
                                                             **source),
-                                        qa=self._qa_on(job), env=self.env, **source)
+                                        qa=self._qa_said(job, now), env=self.env, **source)
             return self.launch(jid, role, job, now, resume=sid, text=text, source=source)
         return self.launch(jid, role, job, now, source=source)
 

@@ -31,12 +31,13 @@ def _cmd(run, argv, env):
 
 
 def _pr(gh, url):
-    rc, out = gh(agents.pr_repo(url), ["pr", "view", url, "--json", "state,mergeCommit,files"])
+    rc, out = gh(agents.pr_repo(url), ["pr", "view", url, "--json", "state,mergeCommit,mergedAt,files"])
     if rc != 0:
         return {"url": url, "state": "unknown", "why": out, "sha": None, "docs_only": False}
     d = json.loads(out)
     paths = [f["path"] for f in d.get("files") or []]
     return {"url": url, "state": d["state"].lower(), "sha": (d.get("mergeCommit") or {}).get("oid"),
+            "merged_at": d.get("mergedAt") or "",
             "docs_only": 0 < len(paths) < GH_FILES and not classify(paths)["significant"]}
 
 
@@ -103,7 +104,7 @@ def facts(prs, gh, env, state_dir, lane=None, here=config.HERE, run=subprocess.r
         elif p["state"] == "merged" and not p["docs_only"]:
             why = _not_live(p, inst, env, run)
             waits += [why] if why else []
-    shas = {agents.pr_repo(p["url"]): p["sha"] for p in merged}
+    shas = {agents.pr_repo(p["url"]): p["sha"] for p in sorted(merged, key=lambda p: p["merged_at"])}
     own = [repo] if repo and not merged else []
     for r in dict.fromkeys([agents.pr_repo(u) for u in prs] + own):
         stamp = inst.get(r, (None, None))[1]
@@ -119,6 +120,20 @@ def facts(prs, gh, env, state_dir, lane=None, here=config.HERE, run=subprocess.r
     return {"prs": views, "waits": waits, "versions": versions, "unrecorded": unrecorded,
             "docs_only": bool(merged) and not waits and all(p["docs_only"] for p in merged),
             "problems": _problems(env, state_dir, lane, run)}
+
+
+def scope(hub, job, repos_of, mode=None):
+    """(the PR urls this check is about, the project or None). The one check of a managed project, at its end, is about
+    every finished job of the project; `repos_of(job)` gives a job's repos. mode: the project's, when known. Only a managed
+    project is read in full."""
+    pid = job.get("project_id")
+    project = hub.get_project(pid) if pid and (mode or hub.project_mode(pid)) == "managed" else {}
+    ended = project.get("verify_requested_at") or project.get("state") == "done"
+    if project.get("mode") != "managed" or not ended:
+        return agents.job_prs(job, repos_of(job)), None
+    others = [hub.job(j["id"]) for j in project["jobs"]
+              if j["state"] == "done" and j["project_role"] != "plan" and j["id"] != job["id"]]
+    return list(dict.fromkeys(u for j in [job] + others for u in agents.job_prs(j, repos_of(j)))), project
 
 
 def decide(f, queued_at, now):
@@ -141,12 +156,16 @@ def gate(hub, check, f, now):
     return act == "run"
 
 
-def text(f):
-    """The facts for the Taskmaster's prompt; what a device or a repo wrote is fenced as data."""
+def text(f, project=None):
+    """The facts for the Taskmaster's prompt; what a device or a repo wrote is fenced as data. `project`: of `scope`."""
     lines = ["%s: %s%s" % (p["url"], p["state"], " as %s" % p["sha"] if p["sha"] else "") for p in f["prs"]]
     lines += ["The version of %s to test: %s%s" % (r, sha, " (no install record on this device)"
                                                    if r in f["unrecorded"] else "") for r, sha in f["versions"].items()]
     parts = ["\n".join(lines) or "The job has no pull request."]
+    if project:
+        parts.append("This is the only check of the finished project %s, and the pull requests above are those of all its "
+                     "jobs. Test what the project's goal promises, across all of them, not only this job:\n%s"
+                     % (project["id"], agents.data_block("goal", project.get("goal") or "(none)")))
     if f["waits"]:
         parts.append("Not ready:\n" + agents.data_block("not-ready", "\n".join(f["waits"])))
     if f["problems"]:

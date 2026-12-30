@@ -1,6 +1,57 @@
 # Changelog
 
 ## Unreleased
+- A run reports only its own cost. A run without a result line reports none (it was 0), and a resumed session whose first
+  result has only the session's total reports none instead of counting the earlier runs again. The listener and the
+  consoles keep over a restart whether a run was resumed. The cost in the evidence of a slow or repeating job is the hub's
+  number, unrounded, and names the runs without a cost (hub v3.120; an older hub sends no count) (job 538b9154).
+- Every AI-managed project starts in PLAN drive. There a Job-planner's `Does not fit:` and `More jobs:` questions now reach
+  the project's PM first. It can answer, move or cancel the job, or start a new one, which then waits for the owner's
+  approval. What the PM leaves stays the owner's, and so does every other question of a PLAN job. Until now these
+  two reached the PM only in AUTO. Needs hub v3.117; with an older hub they stay the owner's (job 6f312a72).
+- While a Builder waits for your answer, the listener leaves its draft PRs alone: no Devops run for a red or
+  conflicting draft, and no Builder resume while a draft is open. A finished PR left as a draft now waits for the answer
+  (job 0cb38920).
+- The owner's rights of a project manager run (reply, cancel a person's job, a priority or new job without asking, the
+  owner's memory items) come from the listener's own record of the run it started, matched to the live process, and no
+  longer from the environment. The PM's Bash is denied that record and direct hub calls. What is left: `docs/design.md`
+  (job cb0e3f73).
+- CI runs once a PR is ready, and again only after a new push. `opsctl job pr-ready` marks a finished PR ready in a repo
+  whose `greenlight.yml` waits for that; a critical or QA Kevin PR may then be ready before its gate, never with
+  auto-merge armed. A PR is green only when every required check succeeded on its last commit: a missing, skipped or
+  outdated `verify` never counts. Repos that test drafts work as before (job 175f4879).
+- In an AI-managed project QA Kevin reviews only risky PRs, in every lane, also where `qa_kevin` is off: critical jobs, a
+  handoff line `Risky: yes (<why>)`, and PRs that change sign-in, secrets, data, migrations, money or CI files.
+  `opsctl job done` names the reason, and merges the harmless ones. Other jobs keep today's rule (job 175f4879).
+- The Taskmaster checks an AI-managed project once, when all its sections are finished: the project's goal, across the PRs
+  of all its finished jobs. Other jobs are still checked one by one. Needs hub v3.116; with an older hub each job of the
+  project is checked as before (job 175f4879).
+- In an AI-managed project Devops can unblock work with a fast fix: `opsctl job fast-fix open` opens a small PR (at most 5
+  files and 50 changed lines, no migration, secret, sign-in or CI file) that the listener merges as soon as CI is green. A
+  second PR then makes it permanent (`fast-fix permanent`, or a job's PR with `opsctl pm fast-fix-link`), or a revert PR
+  undoes it (`fast-fix undo`). The hub keeps the record; the PM hears of a fast fix that stays stuck, and a project cannot
+  finish with an open one. A fix that is not allowed becomes a normal job. Devops of these projects starts as plain Claude
+  Code and reads `opsctl docs devops`. Classic projects and standing boards work as before. Needs hub v3.115 (job
+  d761d7cf).
+- The owner can talk to the project manager of any AI-managed project or standing board. It answers each message with a
+  reply (`opsctl pm reply`), and can change a priority, start up to 5 jobs per message or stop a job because the owner
+  asked. Decisions, preferences and open points are kept (`opsctl pm remember`, `forget`) and are in the prompt of every
+  later run on that board; a chat run also sees what the earlier runs did. A new goal or limit is only proposed: the owner
+  saves it. A run started by anything else cannot reply and cancels only a job that the plan or a PM started, never one
+  the owner asked for; all other limits hold as before. A message to a project that is planning, paused or done now starts
+  a run too (#701), and a board without jobs gets one fixed reply. Needs hub v3.113; without it runs start as before,
+  without memory (job 7f22144a).
+- An AI-managed project is planned for one approval: its planner stores the goal, the plan with its first jobs, the PM limits
+  and the expected cost, shows all four together, and Start project approves them. Each job of the project then goes to a
+  Job-planner, which checks that it helps the goal before it writes the handoff. A job that does not fit, or a goal that
+  needs more jobs, becomes a question to the PM, which can now move a job to another board or cancel one that the plan or a
+  PM started (`opsctl pm move|cancel`); a job a person wrote stays the owner's to cancel. Classic projects and standing
+  boards keep their Qualifier and planner (job 1884218d).
+- The Builder of an AI-managed project works within limits that code holds. It opens its PR with the new
+  `opsctl job pr-open`, one per repo and job; a second one is refused there and at review, qa-request and done. A job may
+  run 300 `gh` commands, 5 CI starts and 10 remote D1 commands; the next is refused with a message, and the project's
+  manager can raise a limit with `opsctl project resource-limit`. When the system kills such a Builder, the job says that
+  it was likely over its memory limit. Classic projects work as before (job 095e8d93).
 - The credential form works again. Devices stayed on ops-hub client 0.4.1, which has no `sealed-receive`; the normal
   update pass now installs 0.61.0. The note says the client updates itself only when opsctl will replace it (job
   ea9ed263).
@@ -27,6 +78,11 @@
   instead of 5,188, though the first turn is about 4,300 tokens larger because it lists the account's connectors. Every
   other agent starts as before. To undo it, set that entry's `modes` to `[]`. `scripts/replay_job.py` builds a past job
   again away from the real hub and GitHub (job c04322e9).
+- The project manager hears when a job runs far beyond similar jobs (build time, CI runs, retries) or fails twice the same
+  way. It settles a cause inside the project, and files one proposal per cause for the rest with `opsctl pm propose`: the
+  numbers and the expected saving come from the listener. The manager of `agent-improvement` or `hub-fixes` decides it with
+  `opsctl pm decide`; a proposal starts no job by itself. Classic projects get no such signal. Needs hub v3.114; with an
+  older hub it stays off (job 53337a1c).
 - The project manager of an AI-managed project works within limits the owner approves. The planner drafts them from the
   lane's context files, in its own words (`opsctl project put-limits`), shows them in the chat, and Start project approves
   them. By default money, deleting data, secrets, publishing, a new goal and other repos need the owner; the rest is

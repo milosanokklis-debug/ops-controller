@@ -18,6 +18,7 @@ SWEEP_UNIT = "opsctl-sweep.service"
 SWEEP_UNIT_OF = "opsctl-sweep@%s.service"  # a named instance's (opsctl/instance.py)
 CMD_BACKOFF = 3600  # a hub without the command routes is asked again after this long; also a stuck pending command
 RUNNING = ("active", "activating", "deactivating", "reloading")  # a running oneshot is "activating" (exit 3)
+MODE_WAIT_MAX = 600  # a project's mode is read again after this long; also the longest wait after a failed read
 CI_EVERY = 60     # a job PR's checks are read at most this often
 HELPMEE_RECHECK_SECS = 3600  # a Builder waiting this long on owner questions gets its PR re-checked
 HELPMEE_RECHECK_EVERY = 1800  # and at most this often
@@ -28,6 +29,7 @@ CI_BACKOFF_MAX = 4  # the wait after a try doubles every ci_attempts tries, up t
 CI_QUIET = CI_SETTLE * 2 ** CI_BACKOFF_MAX + 3600  # watchdog: a CI fix this recent keeps a dead review slot unstalled
 HOLD_MAX = 3 * 3600  # a merge marker or queue entry holds Builder claims this long at most (a running unit: longer)
 MERGE_HOLD_MAX = 20 * 60  # queued merges alone (no marker, no running unit) hold Builder claims this long at most
+UNREAD_MAX = 3600  # a merged PR whose changed files cannot be read waits this long before its owner is told
 MARKER_STALE = 300  # a merge marker with no running update unit lapses after this long; the queued merge is retried
 UPDATE_POLL = 300  # the main poll: each hub repo checkout's remote default branch is read this often
 LS_TIMEOUT = 20  # one git call of the main poll
@@ -72,6 +74,10 @@ QA_PASS = ("QA Kevin passed every PR at its head: %s. Run `opsctl job done %s` n
            "it at that head.")
 
 
+def _day(now):
+    return time.strftime("%Y-%m-%d", time.gmtime(now))
+
+
 def _utc(t):
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
 
@@ -99,6 +105,10 @@ class PidHandle:
 
     def poll(self):
         return None if self.alive(self.pid, self.sid) else -1
+
+    def memory_note(self):
+        """None: how the process ended is not known (see ProcHandle.memory_note)."""
+        return None
 
     def kill(self):
         import signal

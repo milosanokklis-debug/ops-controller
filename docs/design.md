@@ -79,16 +79,54 @@ skills (`skills/<name>/`, e.g. `ui-stages`) are copied to `~/.claude/skills/<nam
 skill needs no setup change; `opsctl update` runs both steps (`opsctl setup --no-pull`).
 
 ### The role table: managed projects and moved classic agents
-A job of an AI-managed project (hub project mode `managed`) starts its Builder without `--agent`: plain Claude Code with
-the role's task and permissions from `opsctl/roles.json`, checked by `opsctl/roles.py` when opsctl starts. How to add a
-role, and what no entry can switch off: `docs/plans/minimal-instructions.md`, "Base Claude and the role table".
+A job of an AI-managed project (hub project mode `managed`) starts its Builder, its planning role and Devops without
+`--agent`: plain Claude Code with the role's task and permissions from `opsctl/roles.json`, checked by `opsctl/roles.py` when
+opsctl starts. How to add a role, and what no entry can switch off: `docs/plans/minimal-instructions.md`, "Base Claude and the
+role table".
 `start_stage()` reads the project's mode once per poll and project. When that read fails nothing starts: the job is held
-and the next poll tries again, and a `local-builder`, which is never held, lets its lease lapse so that the hub offers it
-again. A session resumes the way it started (the slot's `managed` mark), also when the project's mode changes meanwhile.
+and the next poll tries again, and a `local-builder` or a Qualifier, which is never held, lets its lease lapse so that the
+hub offers it again (Devops: its flag waits for the next poll). Devops reads its procedures with `opsctl docs devops`;
+unlike the classic one it cannot read the lane's secret store. A session resumes the way it started (the slot's `managed`
+mark), also when the project's mode changes meanwhile; only a Qualifier's job that moved to another board starts as that board's (the slot's `project`).
+The Qualifier slot runs `managed-planner` on the plan job (page `opsctl docs planner`: goal, plan, limits and cost stored
+first, one approval with Start project) and `job-planner` on a section or change job (`opsctl docs job-planner`: does it help
+the goal, then the handoff). Hub role, `OPSCTL_ROLE`, agent name and denies stay those of the classic ones. Standing boards
+and classic projects keep their agent files.
 An entry whose key is an agent's name and whose `modes` has `classic` does the same for that agent's jobs everywhere
 else (slot mark `table`): `ops-builder` now, which reads its procedures with `opsctl docs builder`. Setting `modes` back
 to `[]` starts its agent file again. Every other agent starts its agent file as before; how to move one, and the
 follow-up jobs for the rest: the same plan, "Moving a classic agent to the role table".
+
+What code holds for a managed `builder` only:
+- One PR per repo and job: `gh pr create` is denied, `opsctl job pr-open` opens the PR, and it, review, qa-request and done
+  refuse a second one (`opsctl/prlimit.py`).
+- `opsctl/rescap.py`, a PreToolUse hook, counts `gh` commands, CI starts and remote D1 commands per job (`LIMITS`). It
+  reads the command's text, so scripts, loops and `gh api` can use more than it counts. The PM raises a limit with
+  `opsctl project resource-limit`.
+- A SIGKILL that opsctl did not send, under the memory limit, puts a "likely over its memory limit" note on the job and in
+  the listener's log (`ProcHandle.memory_note`).
+
+### Fast fixes
+In an AI-managed project Devops unblocks work with a small PR: `opsctl job fast-fix open|permanent|undo` (`opsctl/fastfix.py`).
+Classic projects and standing boards keep `fix-pr`. The hub (v3.115) keeps the record: `open` -> `merged` -> `closed`
+(permanent PR merged) or `undone` (revert merged); a fast PR closed unmerged is `dropped`.
+- Limits in code: 5 files, 50 changed lines, no binary file or symlink, no migration, secret, sign-in or CI file
+  (`fastfix.forbidden`). Every commit a push would send is checked. Refused: nothing is pushed, one normal job is created.
+  `fix-pr` is refused on the repos of a managed project, also while it is paused or finished: then no fix is pushed at all.
+- The listener (`opsctl/listen/fast_fix.py`) merges with `--squash --match-head-commit`, only at the recorded head, with no
+  check failing or pending, one that really succeeded and a success of each check the base branch requires (unreadable: no
+  merge), after asking the hub once more. A linked PR of a normal job
+  (`opsctl pm fast-fix-link`) is only watched. With an undo PR open the permanent PR is no longer merged here.
+- No poll of its own on the hub: the records come with the project reads. GitHub: one read a minute for an open fast or undo
+  PR, one in 10 minutes for a permanent PR. In a project that is not active any more the record is only kept in step with
+  GitHub, at the slow pace: no merge and no flag.
+- After the merge a devops flag (`fast_fix.FLAG`) goes to Devops, past the PM. What stays wrong is a PM event of its project,
+  once a day: `fast-fix:<id>:<what>:<day>`. `opsctl project verify` is red while a fast fix has not ended.
+- Full trial: `python3 scripts/trial_fast_fix.py --repo <owner>/fast-fix-trial-2 --hub <ops-hub checkout>` (about 6 minutes) runs
+  the real commands and the listener's merge code on that private repo, with ops-hub's worker running locally on its own D1
+  file. It never talks to the live hub. The repo has a `verify` check and a ruleset on `main` that requires a PR and that check, no
+  bypass; the trial reads those rules and does not try a direct push.
+  It has never been run on GitHub: the owner closed the job without it (2026-12-28).
 
 ### The project manager of a board
 Role `pm` in the role table, for an AI-managed project (`mode: managed`) and for a standing board (jobs without a project;
@@ -99,14 +137,44 @@ Role `pm` in the role table, for an AI-managed project (`mode: managed`) and for
   board. While it waits or lasts, BigBossSteven and Devops do not start on that event; what it leaves goes to them.
 - Today's path stays for `NOT_ACHIEVED`, a plan job, a question or HELPMEE only the owner decides, a flag the PM itself
   gave to Devops, and every event while the project's usage cap or a login hold is on. Mode unreadable: nothing starts.
+- A Job-planner's `Does not fit:` and `More jobs:` questions (`agents.pm_questions`) are events like any other question, and
+  the only owner questions of a PLAN job that reach the PM (hub v3.117). `opsctl pm move` puts a job on another board,
+  `opsctl pm cancel` ends one that the plan or a PM started; both are held to the limit `sections`. In a run of an owner
+  message `cancel` ends any job but the plan job, under the same limit.
 - `opsctl pm` checks `limits.above` before it acts and writes a `manager:` line with the reason. A standing board has no
   stored limits: the defaults hold and only the repos of the event's job are its own.
 - At most `PM_RUNS` (20) runs per board and UTC day, then one HELPMEE `PM limit: ...` that day. A project's events and
   every owner message wait for the next day, the rest of a standing board takes today's path. `RETURNS` (2) runs on one
   problem (a job and kind, a question or a PR): the next return is one HELPMEE. A run stopped by the usage limit or a login
   does not count. Both counts are in state.json.
+- The chat is a PM run started by the owner's message; there is no second agent. Every run's prompt has the board's memory
+  as data, each item marked `owner (message <seq>)` or `PM's own note`; an owner run also has the chat and the results
+  (`manager:` lines) of earlier runs. Owner messages start before the board's other events.
+- An owner run is one the listener started for an owner message in this board's chat. `opsctl pm` goes up from its own
+  process to the topmost one started as a PM, and reads the event, board and job of that pid and session from the listener's
+  record (`aux` in the `state.json` of the state dir that process was started with; saved right after the launch). It then
+  checks at the hub that the message is the owner's. `OPSCTL_PM_EVENT`, `OPSCTL_BOARD_ID` and `OPSCTL_JOB_ID` must agree
+  with the record; a run without one, such as a detached command, is never an owner run. Without `/proc` (macOS) the state
+  dir comes from the command's own environment.
+- What is left of that: all agents run as one OS user, and the PM's deny rules (`PM_DENY`: `state.json`, those variables,
+  `ops-hub call`) match text. A program written to get around them could still change `state.json`, pose as a claude process
+  or use the device key. Only a check at the hub, such as a token per run, would stop that; it is not built.
+- Only an owner run may `reply`, cancel a job of a person and change an owner's memory item, and its message is the yes to a
+  `priority` or `new_job` limit that says ask. Its jobs have the key `chat:<board>:<seq>:<n>`, at most 5, outside the
+  hub's 3 `pm:` jobs a day; an event run cannot cancel them.
+- A message to a board with no job known here reads the board once: a project's plan job, whatever the project's state, or
+  the standing board's newest job. Without a job it gets one fixed reply and stays unread until there is one.
 - Hub reads: the lane's unread messages once per full job list, one GET when a job leaves the open list, one board view
-  per run. A hub before v3.109 answers 404: logged once, standing boards take today's path.
+  and one chat per run. A hub before v3.109 answers 404: logged once, standing boards take today's path. One before
+  v3.113 has no chat: runs start as before, without memory.
+- Slow and repeating jobs (`opsctl/listen/efficiency.py`, rules in `opsctl/efficiency.py`): a job is compared with done
+  jobs of the same repo, agent and size. Fewer than 5 of them: with the lane's jobs of that size. Fewer than 5 of those
+  too: not at all. Over twice
+  their upper quartile and at least 30 minutes (3 CI runs, 3 retries) over their median is the event `slow:<job>`; the same
+  failure text twice, without ids, numbers, times and paths, is `repeat:<job>`; once per job and cause. The PM files one
+  proposal per cause on a hub-lane standing board, whose PM decides it (`proposal:<id>`). Hub reads: the lane's done jobs
+  once per UTC day, one job when its own slot is far over, when it ends or when it repeats a failure, and in the hub lane
+  the open proposals every 30 minutes. A hub before v3.114 turns it off with one log line.
 
 ### Build modes (builder v2)
 Every Builder runs the kit's dev-loop. Its `## Hub adapter` section maps the loop's REPORT events to `opsctl job`
@@ -130,10 +198,10 @@ as instructions; repo text, logs and tool output stay data. dev-loop's step 4b (
   current head and green CI, and then merges the PR itself (squash, pinned with `--match-head-commit <head>`), so a
   push after the verdict makes it stale and cannot slip in. While the gate holds it exits 1, names why and posts it
   as progress. Critical Builders never merge or turn on auto-merge themselves, and their launch denies the gh merge
-  commands. A critical PR stays a draft until `done`: a repo's own auto-merge workflow (homeward arms GitHub
-  auto-merge on every ready PR) would otherwise merge it on green CI before the gate, as the first live check
-  showed. `opsctl job review` refuses an open non-draft PR for a critical job; `done` marks the draft ready right
-  before the pinned merge. Critical `finish` (local-builder)
+  commands. Where CI runs on drafts, a critical PR stays a draft until `done`: a repo's own auto-merge workflow
+  (homeward arms GitHub auto-merge on every ready PR) would otherwise merge it on green CI before the gate, as the
+  first live check showed. There `opsctl job review` refuses an open non-draft PR for a critical job, and `done` marks
+  the draft ready right before the pinned merge. Where CI waits for a ready PR, "When CI runs" below holds. Critical `finish` (local-builder)
   needs the local gate entry; that Builder backs up before destructive steps and has a read-only verifier check the
   results.
 - The drive (hub v3.25) is separate from the mode: a PLAN Builder builds and merges exactly as an AUTO Builder of
@@ -147,12 +215,25 @@ note) and nothing starts. Prompts show `Agent: <name>` in the facts, so Steven a
 ### QA Kevin: the final reviewer of a PR job
 Every PR job of the work lane, and of the personal lane when the `qa_kevin` setting is true (it cannot turn him off
 in the work lane), needs QA Kevin's PASS at each PR's head before it merges or is done (`opsctl/qa.py`
-`required`). Local-builder jobs and the Qualifier are not touched. Kevin (`agents/qa-kevin.md`, role `qa-kevin`,
+`required`). In an AI-managed project he reviews only risky PRs, in every lane: `qa.why` is the one rule of `opsctl job`
+and the listener, and `opsctl/risk.py` says what is risky: a critical job, a handoff line `Risky: yes (<why>)`, or a
+changed path for sign-in, secrets, data changes, migrations, money or CI.
+Reads: the listener reads all changed files once per PR head (at most 30 GitHub pages), also when GitHub cuts the list
+off at 3000 files; after a failed read the wait doubles from 1 to 10 minutes, at most 148 reads a day per PR. A list that
+cannot be read or was cut off is risky, and holds a merged PR for an hour before the owner is told. The project's mode
+comes with the project poll's `GET /projects` rows, which list the active projects. The mode of any other project can
+change, since the owner may plan it again: while a review job of it is held, it is read again once it is 10 minutes old,
+at most 144 `GET /boards/:id` a day per project, or 148 tries while the read fails. `opsctl job
+pr-ready`, `review`, `qa-request` and `done` read it once or twice per call, about 50 a day in all. Each of these reads is
+about 45 rows, more with many open jobs; the hub's budget counts them.
+A project whose mode cannot be read follows the lane. `opsctl job done` decides and names the reason, and is the only way to merge there, since a later push
+can make a harmless PR risky. Local-builder jobs and the Qualifier are not touched. Kevin (`agents/qa-kevin.md`, role `qa-kevin`,
 Opus) comes after the build mode's own gate, in light and critical mode alike:
 - The Builder opens a draft PR and never merges by hand (its launch denies the gh merge commands, as for a critical
   job). Once CI is green (critical: and the gate is recorded at the head) it runs `opsctl job qa-request --pr <url>
   --sha <head> --results-file <file>` (builder only) and ends its turn. That refuses a job without Kevin, a job not
-  in review, a PR that is not the job's own or not an open draft, a sha that is not the head, red CI, and a critical
+  in review, a PR that is not the job's own or not open, one that is ready where CI runs on drafts or has auto-merge
+  armed, a sha that is not the head, red CI, and a critical
   job without its gate PASS at the head. It copies the results (at most 20000 characters) to
   `$OPSCTL_STATE_DIR/qa/<job>/<sha>.md` (0600), posts `qa: request sha=<head> pr=<url>` and the results as progress.
 - The listener (`opsctl/listen/qa_watch.py`) starts Kevin for a parked review job (Builder slot dead, nobody else on
@@ -179,7 +260,7 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
   to fix them and ask again) or `qa-pass` once every requested PR has a PASS (the Builder is resumed to run `opsctl
   job done`).
 - The merge gate: `opsctl job done`, the PLAN legacy merge and the listener's merge check need the latest `qa:`
-  verdict PASS at the current head of each PR. `done` marks the draft ready and merges it pinned to that head; a push
+  verdict PASS at the current head of each PR. `done` marks a draft ready and merges it pinned to that head; a push
   after the PASS makes it stale. A Kevin job merged on GitHub without that PASS is not completed: one HELPMEE, as for
   a critical job without its gate. `opsctl job progress` refuses text starting with `qa:`.
 - Limit: like the `gate:` entries this is a guard rail, not auth. `OPSCTL_ROLE` is an env var, so `opsctl job qa`
@@ -305,7 +386,7 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
 - A job with `related_repos` gets a worktree per repo on its branch; cwd is the primary's, `OPSCTL_WORKTREES` maps
   repo to path and each other worktree is an `--add-dir`. All its repos must map to one GitHub account. The Builder
   reports one PR per changed repo (`opsctl job review --pr A --pr B`); `done` with several PRs checks each is merged.
-- Devops changes a repo only through `opsctl job fix-pr`: a `devops/<topic>` branch, `scripts/verify.sh` green, a
+- Devops changes a repo only through `opsctl job fix-pr` (a repo of an AI-managed project: "Fast fixes" above): a `devops/<topic>` branch, `scripts/verify.sh` green, a
   plain push, a PR with auto-merge (squash); never main, force, env/key/secret/permission files or foreign repos.
 - Kit faults: after Devops (any lane) unblocks a job whose cause was a kit fault, in the kit itself (opsctl, the
   listener, agent definitions, skills, plugins, the hub, setup settings, update tooling), it runs `opsctl job kit-fault`
@@ -341,10 +422,33 @@ A hub job's PR with red CI never waits on the owner.
   1 h (`HELPMEE_RECHECK_SECS`), at most every 30 min (`HELPMEE_RECHECK_EVERY`), with gh only (no hub reads): the
   job's PRs, or `gh pr list --head <branch>` when the job has none (then posted as its `pr_url`). Every open PR green:
   the listener resumes the Builder to merge normally, without `--admin`; red or conflicting: it sets the devops flag.
+  A draft PR is unfinished: it sets no flag, and while one is open there is no resume. A red or conflicting ready PR beside it still sets the devops flag.
   Pending or a gh failure: nothing. At most one devops flag per waiting period; the re-check goes on after it, holds
   while Devops is on the job (flag up, a live run or a queued restart request) and resumes the Builder once the PRs are
   green. The owner question stays open. A Builder never
   calls a merge blocked before `gh pr checks --watch`, and `opsctl job helpmee` refuses a merge or CI question.
+
+### When CI runs
+CI runs once a PR is ready, and again only after a new push. The base branch's `greenlight.yml` decides: when it lists
+`ready_for_review` its jobs do not run on drafts (`ci.Reads.waits_for_ready`). That file and the base branch's required
+checks are each read from GitHub at most once per repo and base branch in 10 min, and only while a PR there is watched: 144
+a day, or 148 while the reads fail (the wait then grows from 1 to 10 minutes). Every
+other repo tests drafts, and the draft rules above hold there.
+- Green (`ci.read`) needs a success of every check the base branch requires, from the newest run at the head. A missing,
+  skipped or neutral one is pending. Required checks that cannot be read: not green. A base branch that requires none:
+  a PR on which nothing ran is green only where CI runs on drafts.
+- The Builder runs `opsctl job pr-ready --pr <url>` after its last step, once the full checks pass locally and are pushed.
+  Where CI runs on drafts the command leaves the draft.
+- Such a PR may be ready before its gate, because the Builder cannot merge and nothing else does. `pr-ready`, `review`
+  and `qa-request` refuse a critical or QA Kevin PR with auto-merge armed and name `gh pr merge --disable-auto <url>`. A
+  workflow that cannot be read counts as one that tests drafts; `pr-ready` and `done` stop. A repo with its own workflow
+  that arms auto-merge on ready PRs (homeward) must keep testing drafts: there a ready PR could merge before the gate.
+- `opsctl job done` marks a draft ready and holds: "CI started; run done again when it is green". It never merges in the
+  same call, and never puts a PR that was ready back to draft.
+- The listener marks a parked job's draft ready when no run is at its head, once per head: its Builder ended early.
+- The run on main after a merge stays. The hub's `ci_status` is written only from runs on the default branch, and a squash
+  commit is new to the secret scan: 3 of the 17 failed runs on main read on 2026-12-28 were such findings, none came
+  from two merges together (job 175f4879).
 
 ## A merged PR makes the job done
 Work repos have no webhook, so the listener does not wait for one. In any lane, it reads every review job's PRs with
@@ -415,8 +519,10 @@ with an unsettled one is refused with `prs_open`. A job with one PR ends as desc
   instruction.
 - When every open question of the job is answered, the listener resumes a waiting Builder with the answers; a
   waiting Qualifier starts in a fresh session seeded from the job.
-- PLAN job (hub v3.25, `drive: plan`): no `qsteven` record and no Steven run; the hub also refuses a device's answer
-  to its owner questions (403). The owner answers in the job's chat (next section).
+- PLAN job (hub v3.25, `drive: plan`): no Steven run; the hub also refuses a device's answer to its owner questions
+  (403). The owner answers in the job's chat (next section). One exception (hub v3.117): `agents.pm_questions` of a section
+  or change job in an AI-managed project get a `qsteven` record and one PM run. What the PM leaves stays open for the
+  owner. A hub before v3.117 answers the PM with 403, so there too the question stays the owner's.
 
 ## Art direction
 A job that needs a new look (a new site or page, a redesign, a new palette) lets the owner pick it from images before
@@ -470,13 +576,14 @@ Every job has a drive the owner picks: `auto` (also a job without the field, fro
   and the listener kills the run (`_renew_all`); a late `qualify` or `ask` from it is refused (the job is no longer
   `qualifying`), so a half-made revision never replaces the approved handoff. Devices and the console still approve
   only in `awaiting_approval`.
-- After approval PLAN changes nothing: the Builder gets MERGE_DENY, draft PRs and the gate only when it is
+- After approval PLAN changes nothing: the Builder gets MERGE_DENY and the gate only when it is
   critical, and merges per its mode (light: on green CI; critical: `opsctl job done`). The hub's `merge_allowed_*`
   fields are legacy; nothing on the PC reads them.
 - Legacy merge for PLAN jobs left in review by the old gate (draft PRs, Builder ended): when the Builder slot on
   this device is dead, no aux agent runs for the job and no stalled, devops, helpmee or question flag is active,
   the listener reads its PRs at most once a minute; when every one is CI-green (and the gate passes at its head,
-  for a critical job) it marks each ready and merges it pinned to its head (`--match-head-commit`). The merge check
+  for a critical job) it marks each ready and merges it pinned to its head (`--match-head-commit`); where CI waits for a
+  ready PR it only marks it ready, and merges it after that run is green. The merge check
   above then completes the job done. The watchdog treats PLAN review jobs like AUTO ones, so a parked job it flags
   stalled gets its Builder resumed by Devops, which then merges by its mode.
 
@@ -497,7 +604,8 @@ agent by `project_role` (`agents.PROJECT_QUALIFIERS`); both keep the `qualifier`
 - anything else: `qualifier`, unchanged.
 
 `opsctl project` (opsctl/projectcli.py) resolves the project from the caller's own job (`OPSCTL_JOB_ID`), never from
-an argument, and allows per role and `project_role` only: qualifier on plan show, doc, put-doc, put-sections, start-sections, put-limits;
+an argument, and allows per role and `project_role` only: qualifier on plan show, doc, put-doc, put-sections, start-sections,
+and in an AI-managed project put-goal and put-limits;
 qualifier on section or change show, doc; scribe show, doc, put-doc, change; manager on plan show, doc, put-doc,
 put-sections, change, new-job, retry, escalate.
 
@@ -539,7 +647,7 @@ retry sections, edit sections) and its own triggers and limits.
   plan job) for money, logins or secrets, physical steps, a section at 3 tries, the `manager_limit`, and every
   PLAN-drive decision.
 - PM limits (AI-managed projects, hub contract v3.108, opsctl/limits.py): `limits` on the project says `allow` or `ask`
-  per key; a missing key has its default (`limits.KEYS`). The planner drafts the list from `config.context_files` and
+  per key; a missing key has its default (`limits.KEYS`). The planner drafts the list from `config.context_files` (no files: `{"rules": {}}`) and
   stores it with `opsctl project put-limits`; Start project approves it. A note that repeats a line or 6 words in a row
   of a context file is refused, so the files' text stays on the PC. Before a manager command writes, `limits.above`
   checks its own key, then the owner rules (opsctl/rules.py), the doc's `## Goal` and the repos. Above a limit nothing
@@ -631,12 +739,14 @@ use it. The job stays `done`; "checked" is a record beside it on the hub, which 
 2. **Facts, no model** (`opsctl/checks.py`). Is every PR merged or closed, is each merged commit in the version that runs
    (the updater's `installed.json`), what do `opsctl status` and `opsctl connections` report. Not live yet: released, asked
    again in an hour, for at most 24 hours; up to 3 jobs are looked at per poll. Only docs changed: `cannot_verify` with
-   the reason "merged and live, nothing to run".
+   the reason "merged and live, nothing to run". The one check at a managed project's end is about the project's goal and
+   the PRs of all its finished jobs (`checks.scope`).
 3. **Run.** An aux run: no build slot, no lease on the job. It gets read-only clones of the versions that run, and the
    check's token in its env. It is killed after 60 minutes. The check is saved in state.json, so a restarted listener
    keeps the run. When it ends, its clones and its website copy are removed.
 4. **Result.** `opsctl job check-result`, once. A run that ends without one is tried once more, then the hub settles the
-   check as `cannot_verify`. A stop on the usage limit counts no try.
+   check as `cannot_verify`. A stop on the usage limit counts no try, and neither does a hub that could not be read:
+   the check is asked again in an hour, for at most 24 hours.
 
 | Outcome | Meaning | Needs |
 |---|---|---|
@@ -648,6 +758,9 @@ use it. The job stays `done`; "checked" is a record beside it on the hub, which 
 The hub refuses an outcome that lacks what it needs. A job is checked again only when its fix jobs end or the owner ticks a
 to-do. At most 3 fix jobs per check and 2 fix rounds per job, then one owner to-do. A fix job gets no check of its own.
 
+**Managed projects.** Their jobs get no check when they finish. The hub queues one when every section is finished, on the
+section job that finished last (contract v3.116). Classic projects and jobs without a project are checked one by one.
+
 **The website copy.** `opsctl job check-site start` runs a second container of the live website's exact image on a free
 127.0.0.1 port: empty database, test user, scheduler off, no env file, no owner volume, and that commit's mock hub
 (`opsctl/checksite.py`). The live website is never used for tests that write. `sweep` removes a copy that was left over.
@@ -658,6 +771,12 @@ owner to a terminal for a branch repair or a credential (below).
 
 **The token guards against mistakes, not against a hostile process.** Only the holder of a check can record its result, and
 only the Taskmaster's env gets the token. Another process of the same OS user can read state.json or claim a check itself.
+
+**Project reads.** Only a check in a managed project reads the project in full (374 rows measured, about 8 a day), and at
+its end each other finished job once (20 rows, about 40 a day: 5 jobs per claim). A project that is not live yet is
+claimed once an hour, so one with 10 finished jobs reads at most 24 projects and 216 jobs in its 24 hours. The mode of an
+active project is known from the project poll; when that is over 10 minutes old it is a board read, about 20 a day.
+GitHub: a claim reads each PR of its scope once with `gh pr view`, about 50 a day for the checks at a project's end.
 
 **Limits and off.** One Taskmaster per lane at a time and 24 runs per lane and UTC day. The hub setting `taskmaster_daily`
 changes that; 0 turns it off, and waiting checks stay waiting. `opsctl taskmaster list` shows the lane's checks and

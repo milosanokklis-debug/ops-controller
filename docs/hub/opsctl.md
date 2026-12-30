@@ -86,9 +86,9 @@ Claude usage as opsctl sees it; near/ok force it by hand; record reads a statusL
 
 ### `opsctl docs`
 
-read-only: print the hub guide, the command reference, the PM's page, ops-hub's API doc or the Builder's procedures
+read-only: print the hub guide, the command reference, ops-hub's API doc or the procedures of the PM, DevOps, the Builder, the project planner or the Job-planner
 
-- `{guide,opsctl,pm,api,builder}`: default guide
+- `{guide,opsctl,pm,devops,api,builder,planner,job-planner}`: default guide
 
 ## Commands with their own parser
 
@@ -284,6 +284,13 @@ builder: the PR is open (one --pr per repo changed); with --review, --verdict an
 - `--sha SHA`: the PR head both checked (one per --pr, same order)
 - `--proof-file PROOF_FILE`: a JSON list of 1 to 10 proof items (cmd: command, exit, excerpt; ref: path:line, excerpt; metric: name, before, after; link: url), at most 4000 characters (required with --review: the checks the reviewers and the verifier ran)
 
+### `opsctl job pr-ready`
+
+builder: the checks pass locally and the branch is pushed; mark the job's PR ready so that CI starts. In a repo whose CI runs on drafts it stays a draft
+
+- `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
+- `--pr PR` (required)
+
 ### `opsctl job qa-request`
 
 builder, QA Kevin required: CI is green (and the critical gate recorded) at each PR's head; QA Kevin reviews it next. End your turn after it
@@ -322,6 +329,16 @@ builder: every PR is merged or dropped; the job is done
 
 - `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
 - `--pr PR` (required): a PR of the job; its other recorded PRs are checked too
+
+### `opsctl job pr-open`
+
+builder of an AI-managed project: open the job's one PR on this repo, from the job's pushed branch; refused when the repo already has one for this job
+
+- `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
+- `--repo REPO` (required): owner/name, one of the job's repos
+- `--title TITLE` (required)
+- `--body-file BODY_FILE` (required)
+- `--draft`
 
 ### `opsctl job pr-drop`
 
@@ -417,6 +434,35 @@ devops: push a repo fix from its devops/<topic> branch as a PR with auto-merge
 - `--title TITLE` (required)
 - `--body BODY`
 - `--proof-file PROOF_FILE`: required: the proof the fix works; a JSON list of 1 to 10 proof items (cmd: command, exit, excerpt; ref: path:line, excerpt; metric: name, before, after; link: url), at most 4000 characters
+
+### `opsctl job fast-fix`
+
+devops, in an AI-managed project: a small fix that is merged when CI is green
+
+- `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
+
+### `opsctl job fast-fix open`
+
+push devops/<topic> as a ready PR and record it on the hub; run it again after a repair commit. At most 5 files and 50 changed lines, no migration, secret, sign-in or CI file: else nothing is pushed, a normal job is created and the exit code is 2
+
+- `--dir DIR` (required): the checkout, on branch devops/<topic> with the fix committed
+- `--title TITLE` (required)
+- `--reason REASON` (required): what it unblocks, at most 1000 characters
+
+### `opsctl job fast-fix permanent`
+
+open the second PR, which makes a merged fast fix permanent: any size, the same forbidden files
+
+- `--id ID` (required): the fast fix, as `open` printed it
+- `--dir DIR` (required): the checkout, on a new branch devops/<topic> with the work committed
+- `--title TITLE` (required)
+
+### `opsctl job fast-fix undo`
+
+open a PR that reverts a merged fast fix; possible until its permanent PR is merged
+
+- `--id ID` (required): the fast fix, as `open` printed it
+- `--reason REASON` (required): why it must go, at most 1000 characters
 
 ### `opsctl job repo-create`
 

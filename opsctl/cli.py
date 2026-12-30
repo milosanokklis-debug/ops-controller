@@ -64,9 +64,9 @@ def parser():
                                      "statusLine JSON on stdin")
     u.add_argument("action", nargs="?", choices=["show", "near", "ok", "record"], default="show")
     u.add_argument("--minutes", type=int, default=60, help="how long `usage near` lasts (default 60)")
-    d = sub.add_parser("docs", help="read-only: print the hub guide, the command reference, the PM's page, ops-hub's API doc or "
-                                    "the Builder's procedures")
-    d.add_argument("page", nargs="?", choices=["guide", "opsctl", "pm", "api", "builder"], default="guide", help="default guide")
+    d = sub.add_parser("docs", help="read-only: print the hub guide, the command reference, ops-hub's API doc or the procedures "
+                                    "of the PM, DevOps, the Builder, the project planner or the Job-planner")
+    d.add_argument("page", nargs="?", choices=["guide", "opsctl", "pm", "devops", "api", "builder", "planner", "job-planner"], default="guide", help="default guide")
     return p
 
 
@@ -182,6 +182,7 @@ def taskmaster_cmd(args, out, hub, gh, env, state_dir, lane, owner=None, **where
         job = hub.job(args.job)
         if job is None:
             raise HubError("no such job in lane %s: %s" % (lane, args.job))
+        prs, project = checks.scope(hub, job, lambda j: claude.job_repos(j, owner))
         try:
             current = hub.job_check(args.job)["current"]
         except HubError as e:
@@ -193,12 +194,11 @@ def taskmaster_cmd(args, out, hub, gh, env, state_dir, lane, owner=None, **where
         out.write("opsctl taskmaster: %s\n" % e)
         return 1
     now = time.time()
-    f = checks.facts(agents.job_prs(job, claude.job_repos(job, owner)), gh, env, state_dir, lane, repo=job.get("repo"),
-                     **where)
+    f = checks.facts(prs, gh, env, state_dir, lane, repo=job.get("repo"), **where)
     act, why = checks.decide(f, current["queued_at"] if current else now, now)
     out.write("%s: %s\n\n%s" % ({"release": "would wait", "settle": "would settle as cannot_verify",
                                 "run": "would start the Taskmaster"}[act], why,
-                               agents.prompt("taskmaster", job, extra=checks.text(f))))
+                               agents.prompt("taskmaster", job, extra=checks.text(f, project))))
     return 0
 
 

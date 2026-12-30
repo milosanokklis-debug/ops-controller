@@ -11,10 +11,41 @@ def git(cwd, *args):
     subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
 
 
+class RepoReads:
+    """What gh answers about a repo: the checks main requires, its greenlight.yml (None: no such file) and a PR's changed
+    files. A value of False makes that call fail. Calls: `reads`."""
+
+    def __init__(self):
+        self.required, self.greenlight, self.files, self.reads = [], None, [], []
+
+    def __call__(self, argv):
+        """(rc, output), or None for every other call."""
+        path = argv[1] if argv[0] == "api" and len(argv) > 1 else ""
+        if "/rules/branches/" in path:
+            said = self.required is not False and [{"type": "required_status_checks", "parameters": {
+                "required_status_checks": [{"context": c} for c in self.required]}}]
+        elif "/contents/.github/workflows/greenlight.yml" in path:
+            said = self.greenlight
+        elif "/files" in path:
+            said = self.files if self.files is False else "".join(json.dumps([f, None]) + "\n" for f in self.files)
+        else:
+            return None
+        self.reads.append(path)
+        if said is None:
+            return 1, "gh: Not Found (HTTP 404)"
+        if said is False:
+            return 1, "gh: HTTP 502"
+        return 0, said if isinstance(said, str) else json.dumps(said)
+
+
 def agent_of(cmd):
-    """The agent a launch is for: its --agent, else ops-builder when the tools and denies are those of its table entry."""
+    """The agent a launch is for: its --agent, else the managed planning role whose task opens the prompt, else ops-builder
+    when the tools and denies are those of its table entry."""
     if "--agent" in cmd.argv:
         return cmd.argv[cmd.argv.index("--agent") + 1]
+    planner = next((r for r in agents.MANAGED_QUALIFIERS.values() if cmd.stdin.startswith(agents.TABLE[r]["task"])), None)
+    if planner:
+        return planner
     entry = agents.TABLE["ops-builder"]
     if cmd.argv[cmd.argv.index("--tools") + 1] != ",".join(entry["tools"]) or not set(entry["deny"]) <= set(cmd.argv):
         raise AssertionError("no agent and not the ops-builder entry: %r" % (cmd.argv,))
@@ -42,6 +73,9 @@ class FakeHandle:
 
     def result(self):
         return self.text, self.sid
+
+    def memory_note(self):
+        return None
 
     def kill(self):
         self.killed = True

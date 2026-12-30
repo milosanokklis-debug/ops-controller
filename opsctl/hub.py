@@ -360,6 +360,22 @@ class CliHub:
         q = "&".join("%s=%s" % (k, quote(str(v), safe="")) for k, v in (("repo", repo), ("limit", limit)) if v)
         return self._ok("GET", "/jobs/history" + ("?" + q if q else ""))[1] or []
 
+    def job_numbers(self, job_id=None):
+        """hub v3.114: job_history rows with waiting_minutes, ci_runs, cost_usd and tokens: the lane's 50 newest done jobs,
+        or [the one job], in any state."""
+        return self._ok("GET", "/jobs/history?" + ("detail=1" if job_id is None else "job=%s" % _jid(job_id)))[1] or []
+
+    def propose_efficiency(self, body):
+        """hub v3.114: evidence on the one live proposal of its cause: {id, cause, board_id, state, created, added}."""
+        return self._ok("POST", "/efficiency-proposals", body)[1]
+
+    def efficiency_proposals(self):
+        """hub v3.114, hub lane only: the open proposals with their evidence and saving {minutes, usd}, oldest first."""
+        return self._ok("GET", "/efficiency-proposals?state=open")[1] or []
+
+    def decide_efficiency(self, proposal_id, body):
+        return self._ok("POST", "/efficiency-proposals/%s/decide" % _jid(proposal_id), body)[1]
+
     def job(self, job_id, progress_since=None):
         """One job by id (any state), or None when the hub does not know it. progress_since: as in jobs()."""
         q = "" if progress_since is None else "?progress_since=%d" % progress_since
@@ -410,6 +426,10 @@ class CliHub:
     def set_priority(self, job_id, priority):
         return self._ok("POST", "/jobs/%s/priority" % _jid(job_id), {"priority": priority})[1]
 
+    def move_job(self, job_id, board_id):
+        """v3.103: to another board of the lane; 409 for a project's plan or section job, 403 where the owner must approve."""
+        return self._ok("POST", "/jobs/%s/board" % _jid(job_id), {"board_id": board_id})[1]
+
     def retry_job(self, job_id, note):
         return self._ok("POST", "/jobs/%s/retry" % _jid(job_id), {"note": _cap(note, MAX_NOTE)})[1]
 
@@ -417,6 +437,10 @@ class CliHub:
     def board(self, board_id):
         """{board, jobs: {state: [job]}, log}: the open jobs and the newest closed ones."""
         return self._ok("GET", "/boards/%s" % _jid(board_id))[1]
+
+    def project_mode(self, project_id):
+        """The project's mode from its board: about 45 rows, where get_project reads hundreds."""
+        return self.board(project_id)["board"]["mode"]
 
     def log_board(self, board_id, text, job_id=None):
         """A standing board's log; a project logs with add_project_change."""
@@ -431,6 +455,27 @@ class CliHub:
 
     def read_board_message(self, seq):
         return self._ok("POST", "/boards/messages/%d/read" % seq, {})[1]
+
+    # ---- contract v3.113 a board's chat and its PM's memory (404 on a hub before it)
+    def board_chat(self, board_id):
+        """{messages: the newest, oldest first (kind message: the owner's; reply_to: a reply), memory, results: newest first}."""
+        return self._ok("GET", "/boards/%s/chat" % _jid(board_id))[1]
+
+    def reply_board(self, board_id, reply_to, text, proposal=None):
+        """proposal: {goal?, limits?} the owner may save; nothing changes before."""
+        body = {"reply_to": reply_to, "text": text}
+        if proposal:
+            body["proposal"] = proposal
+        return self._ok("POST", "/boards/%s/replies" % _jid(board_id), body)[1]
+
+    def remember_on_board(self, board_id, kind, text, message_seq=None, replaces=None):
+        """message_seq: the owner message it comes from. 409 memory_full at 30 items."""
+        body = {"kind": kind, "text": text}
+        body.update({k: v for k, v in (("message_seq", message_seq), ("replaces", replaces)) if v is not None})
+        return self._ok("POST", "/boards/%s/memory" % _jid(board_id), body)[1]
+
+    def forget_on_board(self, board_id, item):
+        return self._ok("POST", "/boards/%s/memory/%d/remove" % (_jid(board_id), item), {})[1]
 
     # ---- contract v3.27 projects (docs/contract.md "v3.27 Projects"). A stale doc base_version is HubError 409
     # with body {"error": "version_conflict"}.
@@ -451,6 +496,10 @@ class CliHub:
         """v3.108: the PM limits of a managed project; a device writes the draft the owner approves with Start project."""
         return self._ok("PATCH", "/projects/%s" % _jid(project_id), {"limits": limits})[1]
 
+    def put_project_goal(self, project_id, goal):
+        """v3.103: a device sets it only while the project is planning."""
+        return self._ok("PATCH", "/projects/%s" % _jid(project_id), {"goal": goal})[1]
+
     def put_project_sections(self, project_id, sections, estimate=None):
         body = {"sections": list(sections)}
         if estimate is not None:  # a hub before v3.32 answers 422 to the unknown field
@@ -466,6 +515,16 @@ class CliHub:
         body = {"title": title, "prompt": _cap(prompt), "idempotency_key": key}
         body.update({k: v for k, v in (("repo", repo), ("related_repos", list(related_repos or []))) if v})
         return self._ok("POST", "/projects/%s/jobs" % _jid(project_id), body)[1]
+
+    # ---- contract v3.115 fast fixes (404 on a hub before it)
+    def open_fast_fix(self, body):
+        """{job_id, repo, reason, fast_pr, fast_sha, starter}; the same fast_pr again answers with its record as it is."""
+        return self._ok("POST", "/fast-fixes", body)[1]
+
+    def set_fast_fix(self, fix_id, body):
+        """One step: {fast_sha}, {permanent_pr, permanent_sha?}, {undo_pr, undo_sha, undo_reason} or {state}. Out of
+        order it is 409 bad_state."""
+        return self._ok("POST", "/fast-fixes/%s" % _jid(fix_id), body)[1]
 
     def retry_project_section(self, project_id, key):
         """A failed section drops its job; the hub starts it again (409 bad_state when it is not failed)."""

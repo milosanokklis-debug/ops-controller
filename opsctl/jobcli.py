@@ -20,7 +20,7 @@ import tempfile
 import time
 from urllib.parse import urlsplit
 
-from opsctl import branch_repair, checksite, credential, direction, followup, gate, handoff as handoff_check, infra, lane_mcp, newrepo, proof, qa, ref_delete, state
+from opsctl import branch_repair, checksite, ci, credential, direction, followup, gate, handoff as handoff_check, infra, lane_mcp, newrepo, prlimit, proof, qa, ref_delete, state
 from opsctl.agents import BUILDERS, TIERS, data_block, is_plan
 from opsctl.claude import MAX_RELATED
 from opsctl.hub import MAX_TEXT, HubError
@@ -29,14 +29,14 @@ from opsctl.updater import _read_json
 
 ROLE_CMDS = {
     "builder": {"show", "progress", "ask", "review", "done", "finish", "mode", "flag set devops", "attachments", "attach", "repo-create",
-                "imagegen", "direction", "qa-request", "touched", "owner-step", "owner-action branch-repair", "owner-action ref-delete",
+                "imagegen", "direction", "pr-ready", "qa-request", "touched", "owner-step", "owner-action branch-repair", "owner-action ref-delete",
                 "owner-action credential", "proof run", "proof add", "proof list",
-                "proof check", "pr-drop", "followup", "park"},
+                "proof check", "pr-open", "pr-drop", "followup", "park"},
     "qualifier": {"show", "progress", "ask", "direction", "qualify", "attachments", "attach", "chat", "history", "board", "touched",
                   "new-repo ask", "new-repo create"},
     "steven": {"show", "progress", "helpmee", "answer", "board", "infra-approve-from-task", "infra-helpmee"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
-               "flag clear devops", "fix-pr", "ci-push", "handback", "attachments", "attach", "kit-fault",
+               "flag clear devops", "fix-pr", "fast-fix open", "fast-fix permanent", "fast-fix undo", "ci-push", "handback", "attachments", "attach", "kit-fault",
                "repo-create", "pr-drop", "browser", "owner-step", "owner-action branch-repair", "owner-action ref-delete", "owner-action credential", "park", "connection attach", "connection remove", "connection list"},
     "qa-kevin": {"show", "progress", "qa", "proof run", "proof list", "proof check", "followup"},
     "taskmaster": {"show", "check-result", "check-fix", "check-site", "owner-step"},
@@ -155,6 +155,9 @@ def parser():
     r.add_argument("--sha", action="append", help="the PR head both checked (one per --pr, same order)")
     r.add_argument("--proof-file", help=PROOF_HELP + " (required with --review: the checks the reviewers and the "
                    "verifier ran)")
+    r = sub.add_parser("pr-ready", help="builder: the checks pass locally and the branch is pushed; mark the job's PR ready "
+                       "so that CI starts. In a repo whose CI runs on drafts it stays a draft")
+    r.add_argument("--pr", required=True, action="append")
     r = sub.add_parser("qa-request", help="builder, QA Kevin required: CI is green (and the critical gate recorded) at "
                        "each PR's head; QA Kevin reviews it next. End your turn after it")
     r.add_argument("--pr", required=True, action="append")
@@ -174,6 +177,12 @@ def parser():
                    "no records FAIL (infra) and asks BigBossSteven")
     sub.add_parser("done", help="builder: every PR is merged or dropped; the job is done").add_argument(
         "--pr", required=True, action="append", help="a PR of the job; its other recorded PRs are checked too")
+    a = sub.add_parser("pr-open", help="builder of an AI-managed project: open the job's one PR on this repo, from the job's "
+                       "pushed branch; refused when the repo already has one for this job")
+    a.add_argument("--repo", required=True, help="owner/name, one of the job's repos")
+    a.add_argument("--title", required=True)
+    a.add_argument("--body-file", required=True)
+    a.add_argument("--draft", action="store_true")
     a = sub.add_parser("pr-drop", help="builder, devops: a PR of a multi-PR job was closed without a merge on purpose; it "
                        "no longer holds the job's done")
     a.add_argument("--pr", required=True)
@@ -221,6 +230,23 @@ def parser():
     x.add_argument("--title", required=True)
     x.add_argument("--body", default="")
     x.add_argument("--proof-file", help="required: the proof the fix works; " + PROOF_HELP)
+    x = sub.add_parser("fast-fix", help="devops, in an AI-managed project: a small fix that is merged when CI is green")
+    x = x.add_subparsers(dest="op", parser_class=_Parser)
+    x.required = True
+    o = x.add_parser("open", help="push devops/<topic> as a ready PR and record it on the hub; run it again after a repair "
+                     "commit. At most 5 files and 50 changed lines, no migration, secret, sign-in or CI file: else "
+                     "nothing is pushed, a normal job is created and the exit code is 2")
+    o.add_argument("--dir", required=True, help="the checkout, on branch devops/<topic> with the fix committed")
+    o.add_argument("--title", required=True)
+    o.add_argument("--reason", required=True, help="what it unblocks, at most %d characters" % REASON_MAX)
+    o = x.add_parser("permanent", help="open the second PR, which makes a merged fast fix permanent: any size, the same "
+                     "forbidden files")
+    o.add_argument("--id", required=True, help="the fast fix, as `open` printed it")
+    o.add_argument("--dir", required=True, help="the checkout, on a new branch devops/<topic> with the work committed")
+    o.add_argument("--title", required=True)
+    o = x.add_parser("undo", help="open a PR that reverts a merged fast fix; possible until its permanent PR is merged")
+    o.add_argument("--id", required=True, help="the fast fix, as `open` printed it")
+    o.add_argument("--reason", required=True, help="why it must go, at most %d characters" % REASON_MAX)
     r = sub.add_parser("repo-create", help="devops, builder: create a new empty GitHub repo under the lane's account "
                        "(private unless --public); refuses an existing one")
     r.add_argument("--name", required=True)
@@ -380,7 +406,7 @@ def main(argv, env=None, hub=None, out=None, gh=None):
     env = os.environ if env is None else env
     out = out or sys.stdout
     try:
-        return _run(argv, env, hub, out, gh or _gh)
+        return _run(argv, env, hub, out, ci.Reads(gh or _gh))
     except Refused as e:
         out.write("opsctl job: refused: %s\n" % e)
         return 2
@@ -407,6 +433,7 @@ def _run(argv, env, hub, out, gh):
                          "proof": " %s" % getattr(args, "op", ""),
                          "connection": " %s" % getattr(args, "op", ""),
                          "owner-action": " %s" % getattr(args, "op", ""),
+                         "fast-fix": " %s" % getattr(args, "op", ""),
                          "new-repo": " %s" % getattr(args, "op", "")}.get(args.action, "")
     if key not in ROLE_CMDS[role]:
         raise Refused("%s may not run `%s`" % (role, key))
@@ -1147,15 +1174,11 @@ def _not_local(hub, jid):
 
 
 def _pr_view(gh, pr):
-    """ci.read() of the PR (head sha, CI status, merged), or Refused when gh cannot read it."""
-    from opsctl import ci
-    rc, text = gh(ci.view_argv(pr))
-    if rc == 0:
-        try:
-            return ci.read(json.loads(text))
-        except ValueError:
-            pass
-    raise Refused("cannot read %s with gh (rc %s)" % (pr, rc))
+    """ci.read() of the PR (head sha, CI status, merged), or Refused when gh (a ci.Reads) cannot read it."""
+    try:
+        return gh.pr(pr)
+    except ValueError as e:
+        raise Refused("cannot read %s with gh (%s)" % (pr, _short(e)))
 
 
 def _own_pr(job, jid, pr, st, env):
@@ -1188,14 +1211,67 @@ def _check_gate(hub, jid, prs, shas, gh, env):
             raise Refused("the head of %s is %s, not %s: review and verify the head" % (pr, st["head"], sha))
 
 
+PR_READY = "opsctl job pr-ready --pr %s"
+
+
+def _waits_for_ready(gh, pr, st):
+    """ci.Reads.waits_for_ready of the PR's base branch."""
+    return gh.waits_for_ready(_pr_repo(pr), st["base"])
+
+
+def _armed(pr):
+    return ("auto-merge is armed on %s: it would merge before the gate (`gh pr merge --disable-auto %s`, then `%s`)"
+            % (pr, pr, PR_READY % pr))
+
+
+def _check_draft(gh, pr, st):
+    """A critical or QA Kevin job's open PR may be ready before its gate only where CI waits for that, and only while
+    auto-merge is not armed. Elsewhere it is a draft: a repo's own auto-merge (armed on ready PRs) never merges before
+    the gate. Returns whether CI waits for a ready PR (None: unreadable)."""
+    waits = _waits_for_ready(gh, pr, st)
+    if waits and st["auto_merge"]:
+        raise Refused(_armed(pr))
+    if not waits and not st["draft"]:
+        raise Refused("%s is not a draft: %s, so a critical or QA Kevin job's PR stays a draft until `opsctl job done` "
+                      "merges it (`gh pr ready --undo %s`; `opsctl job pr-ready` marks it ready where CI waits for that)"
+                      % (pr, "CI of its repo runs on drafts" if waits is False else "%s of its repo cannot be read"
+                         % ci.WORKFLOW, pr))
+    return waits
+
+
 def _check_drafts(prs, gh):
-    """A critical or QA Kevin job's open PRs are drafts: a repo's own auto-merge (armed on ready PRs) never merges
-    before the gate; `opsctl job done` marks them ready."""
-    for pr in prs:
-        st = _pr_view(gh, pr)
-        if st["open"] and not st["draft"]:
-            raise Refused("%s is not a draft: a critical or QA Kevin job's PR stays a draft until `opsctl job done` "
-                          "merges it (`gh pr ready --undo %s`)" % (pr, pr))
+    """_check_draft for the open ones of prs. Returns the drafts whose CI starts once they are ready."""
+    views = [(pr, _pr_view(gh, pr)) for pr in prs]
+    return [pr for pr, st in views if st["open"] and _check_draft(gh, pr, st) and st["draft"]]
+
+
+def _pr_ready(hub, jid, role, args, env, out):
+    """Marks the job's own PRs ready where CI waits for that (greenlight.yml of the base branch); elsewhere CI runs on
+    drafts, and the PR is left as it is."""
+    j = _find(hub, jid)
+    if j is None:
+        raise Refused("job %s not found in this device's lane" % jid)
+    _not_local(hub, jid)
+    gated = _gated(hub, j, env)
+    for pr in _prs(hub, jid, args, env):
+        st = _pr_view(args.gh, pr)
+        why = _own_pr(j, jid, pr, st, env) or (None if st["open"] else "%s is not open" % pr)
+        if why:
+            raise Refused(why)
+        waits = _check_draft(args.gh, pr, st) if gated else _waits_for_ready(args.gh, pr, st)
+        if waits is None:
+            raise Refused("cannot read %s of %s: whether its CI waits for a ready PR is not known; try again"
+                          % (ci.WORKFLOW, _pr_repo(pr)))
+        if not waits:
+            out.write("%s left as it is: CI of its repo runs on drafts\n" % pr)
+        elif not st["draft"]:
+            out.write("%s is already ready: CI runs on each push\n" % pr)
+        else:
+            rc, said = args.gh(["pr", "ready", pr])
+            if rc != 0:
+                raise Refused("cannot mark %s ready: %s" % (pr, _short(said)))
+            out.write("%s is ready: CI starts now\n" % pr)
+    return 0
 
 
 def _qa_required(job, env):
@@ -1205,6 +1281,40 @@ def _qa_required(job, env):
         return qa.required(job, settings.load(env))
     except settings.SettingsError as e:
         raise Refused(str(e))
+
+
+def _managed(hub, job):
+    """The job belongs to an AI-managed project. One that cannot be read counts as classic."""
+    try:
+        return bool(job.get("project_id")) and hub.project_mode(job["project_id"]) == "managed"
+    except HubError:
+        return False
+
+
+def _gated(hub, job, env):
+    """The job's PRs may need a gate before they merge: a critical or QA Kevin job, and in an AI-managed project any
+    job, since a later push can make its PR risky."""
+    return gate.mode(job) == "critical" or _managed(hub, job) or _qa_required(job, env)
+
+
+def _qa_why(job, env, managed, gh, heads):
+    """qa.why with this device's settings."""
+    from opsctl import settings
+    try:
+        return qa.why(job, settings.load(env), managed, gh, heads)
+    except settings.SettingsError as e:
+        raise Refused(str(e))
+
+
+def _heads(gh, prs):
+    """{pr: head sha, None when gh cannot show it}."""
+    out = {}
+    for pr in prs:
+        try:
+            out[pr] = _pr_view(gh, pr)["head"]
+        except Refused:
+            out[pr] = None
+    return out
 
 
 def _claim_items(path, what="this"):
@@ -1270,8 +1380,8 @@ def _review(hub, jid, role, args, env, out):
     if not prs:
         raise Refused("--pr is required")
     j = _find(hub, jid) or {}
-    if gate.mode(j) == "critical" or _qa_required(j, env):
-        _check_drafts(prs, args.gh)
+    _one_pr_per_repo(j, prs, args, env)
+    unstarted = _check_drafts(prs, args.gh) if _gated(hub, j, env) else []
     shas = args.sha or []
     if recording:
         _check_gate(hub, jid, prs, shas, args.gh, env)
@@ -1286,6 +1396,8 @@ def _review(hub, jid, role, args, env, out):
         hub.progress(jid, gate.entry(args.review, args.verdict, pr, sha))
     out.write("job in review%s\n" % (" (gate recorded: review=%s verdict=%s)" % (args.review, args.verdict)
                                        if recording else ""))
+    for pr in unstarted:
+        out.write("%s is a draft and its CI waits for a ready PR: %s\n" % (pr, PR_READY % pr))
     return 0
 
 
@@ -1319,18 +1431,25 @@ def _post_chunks(hub, jid, title, text):
 
 
 def _qa_request(hub, jid, role, args, env, out):
-    """The Builder asks QA Kevin to review its PRs at their heads: each its own draft PR, CI green and, for a critical
+    """The Builder asks QA Kevin to review its PRs at their heads: each its own PR (_check_draft), CI green and, for a critical
     job, the gate PASS there. The results go to $OPSCTL_STATE_DIR/qa/<job>/<sha>.md and to progress."""
     from opsctl import settings
     j = _find(hub, jid)
     if j is None:
         raise Refused("job %s not found in this device's lane" % jid)
     _not_local(hub, jid)
-    if not _qa_required(j, env):
+    managed = _managed(hub, j)
+    if not managed and not _qa_required(j, env):
         raise Refused("QA Kevin is not required for job %s (personal lane, qa_kevin off): merge as your mode says" % jid)
     if j.get("state") != "review":
         raise Refused("job %s is not in review: open the PR and run `opsctl job review --pr <url>` first" % jid)
     prs = _prs(hub, jid, args, env)
+    _one_pr_per_repo(j, prs, args, env)
+    if managed:
+        from opsctl import agents
+        every = dict.fromkeys(prs + agents.job_prs(j, _job_repos(j, env)))
+        if not _qa_why(j, env, managed, args.gh, _heads(args.gh, every)):
+            raise Refused("QA Kevin is not required for job %s: none of its PRs is risky; `opsctl job done` merges them" % jid)
     if len(args.sha) != len(prs):
         raise Refused("one --sha per --pr, in the same order")
     results = _read_text(args.results_file, "results")[:QA_TEXT_MAX]
@@ -1344,10 +1463,12 @@ def _qa_request(hub, jid, role, args, env, out):
             raise Refused(why)
         if st["head"] != sha:
             raise Refused("the head of %s is %s, not %s: ask QA Kevin at the head" % (pr, st["head"], sha))
-        if not (st["open"] and st["draft"]):
-            raise Refused("%s is not an open draft: QA Kevin reviews a draft PR (`gh pr ready --undo %s`)" % (pr, pr))
+        if not st["open"]:
+            raise Refused("%s is not open: QA Kevin reviews an open PR" % pr)
+        waits = _check_draft(args.gh, pr, st)
         if st["status"] != "green":
-            raise Refused("CI of %s is %s: ask QA Kevin once it is green" % (pr, st["status"]))
+            raise Refused("CI of %s is %s: ask QA Kevin once it is green%s" % (
+                pr, ci.verdict(st), "; it starts with `%s`" % (PR_READY % pr) if waits and st["draft"] else ""))
         why = gate.check(j, pr, sha, proofs) if gate.mode(j) == "critical" else None
         if why:
             raise Refused("critical job: %s; record the gate at the head first" % why)
@@ -1469,7 +1590,6 @@ def _pr_state(gh, pr):
 
 def _branch_prs(job, jid, repos, gh):
     """The open and merged PRs GitHub shows on the job's branch in repos, reported or not."""
-    from opsctl import ci
     branch, found = job.get("branch") or "ops/%s" % jid, []
     for repo in repos:
         rc, text = gh(ci.list_argv(repo, branch))
@@ -1501,6 +1621,21 @@ def _after_merge_held(hub, jid, job):
     return ["%s: no passing proof" % handoff_check.label(key) for key in open_]
 
 
+def _one_pr_per_repo(job, prs, args, env):
+    if prlimit.managed(env):
+        prlimit.check_one_per_repo(job, prs, _job_repos(job, env), lambda pr: _pr_state(args.gh, pr))
+
+
+def _pr_open(hub, jid, role, args, env, out):
+    from opsctl import agents
+    j = _find(hub, jid) or {}
+    repos = _job_repos(j, env)
+    pr = prlimit.open_pr(dict(j, id=jid), repos, args, env)
+    out.write("PR opened: %s\n" % pr)
+    _all_prs(hub, jid, agents.job_prs(j, repos) + [pr], "PR opened", out)
+    return 0
+
+
 def _pr_drop(hub, jid, role, args, env, out):
     from opsctl import agents
     pr = _valid("pr_url", args.pr)
@@ -1514,9 +1649,12 @@ def _pr_drop(hub, jid, role, args, env, out):
     try:
         hub.settle_pr(jid, pr, "dropped", reason)
     except HubError as e:
-        if e.status != 404 or pr not in agents.job_prs(j, _job_repos(j, env)):
+        repos = _job_repos(j, env)
+        extra = prlimit.managed(env) and _pr_repo(pr) in repos  # a second PR that review refused was never recorded
+        if e.status != 404 or not (extra or pr in agents.job_prs(j, repos)):
             raise Refused("the hub does not drop %s: %s" % (pr, e))
-        out.write("opsctl job: this hub does not record drops yet (before v3.98); noted in the progress log\n")
+        out.write("opsctl job: %s; noted in the progress log\n" % (
+            "the hub does not know this PR" if extra else "this hub does not record drops yet (before v3.98)"))
     hub.progress(jid, agents.dropped_entry(pr, reason))
     out.write("PR dropped: %s; it no longer holds the job's done\n" % pr)
     return 0
@@ -1554,6 +1692,7 @@ def _done(hub, jid, role, args, env, out):
     if j.get("state") == "done":  # the listener saw the merge first
         out.write("job done (already done: the listener saw the merge)\n")
         return 0
+    _one_pr_per_repo(j, prs, args, env)
     repos = _job_repos(j, env) if j.get("repo") else []
     recorded = agents.job_prs(j, repos)
     found = list(dict.fromkeys(prs + _known_prs(j, jid, repos, args.gh)))
@@ -1570,9 +1709,11 @@ def _done(hub, jid, role, args, env, out):
     if closed:
         return _not_done(hub, jid, "closed without a merge: %s. Reopen and merge it, or when its change is not needed: %s"
                          % (", ".join(closed), "; ".join("opsctl job pr-drop --pr %s --reason <why>" % p for p in closed)), out)
-    critical, qa_on = gate.mode(j) == "critical", _qa_required(j, env)
-    if critical or qa_on or proof.enforced(j):
-        held = _merge_prs(j, jid, prs, args.gh, env, hub, gated=critical, qa_gated=qa_on)
+    critical, managed = gate.mode(j) == "critical", _managed(hub, j)
+    qa_on = not managed and _qa_required(j, env)
+    if critical or managed or qa_on or proof.enforced(j):
+        held = _merge_prs(j, jid, prs, args.gh, env, hub, gated=critical,
+                          qa_why=lambda heads: _qa_why(j, env, managed, args.gh, heads))
         if held:
             what = "the critical gate" if critical else "QA Kevin's gate" if qa_on else "the merge gate"
             return _not_done(hub, jid, "%s holds: %s" % (what, "; ".join(held)), out)
@@ -1593,9 +1734,9 @@ def _done(hub, jid, role, args, env, out):
                           merged_prs=prs if many else None)
 
 
-def _merge_prs(job, jid, prs, gh, env, hub, gated=True, qa_gated=False):
+def _merge_prs(job, jid, prs, gh, env, hub, gated=True, qa_why=lambda heads: None):
     """The job's PRs: each needs green CI and, when gated (a critical job), review and verdict PASS at its head, and
-    when qa_gated (qa.required), QA Kevin's PASS there; then the open ones are marked ready and merged, each pinned
+    when qa_why({pr: head}) gives a reason (qa.why), QA Kevin's PASS there; then the open ones are marked ready and merged, each pinned
     to its checked head (`--match-head-commit`), stopping at the first failure (a retry re-checks each PR at its own
     head). Returns why it holds ([] = all merged). Used by `opsctl job done` (critical or QA Kevin) and the listener
     (a PLAN job left in review by the old merge gate). A work-lane job with an infra estimate also needs the infra
@@ -1603,22 +1744,36 @@ def _merge_prs(job, jid, prs, gh, env, hub, gated=True, qa_gated=False):
     pass (`opsctl job done` once per try; the listener at most hourly per infra-held job, see _plan_legacy_merge).
     The gate's and QA Kevin's proof records, and for a handoff with `Proof:` lines every proof, are checked at the
     heads with one read of the job's proofs (at most 300 rows) once every other check passes; its holds start with
-    `proof: `, so the listener retries them at most hourly per held job, or when the job moves."""
-    held, to_merge, heads = [], [], {}
+    `proof: `, so the listener retries them at most hourly per held job, or when the job moves.
+    Where CI waits for a ready PR, a draft is only marked ready, and held: the next call merges it once that run is
+    green."""
+    held, to_start, to_merge, views = [], [], [], {}
     for pr in prs:
         try:
-            st = _pr_view(gh, pr)
+            views[pr] = _pr_view(gh, pr)
         except Refused as e:
             held.append(str(e))
-            continue
-        heads[pr] = st["head"]
+    heads = {pr: st["head"] for pr, st in views.items()}
+    qa_gated = qa_why({pr: heads.get(pr) for pr in prs})
+    for pr, st in views.items():
         why = (_own_pr(job, jid, pr, st, env) or (gate.check(job, pr, st["head"], None) if gated else None)
-               or (qa.check(job, pr, st["head"], None) if qa_gated else None))
+               or _qa_missing(job, pr, st["head"], qa_gated))
         if why:
             held.append(why)
-        elif not st["merged"] and st["status"] != "green":
-            held.append("CI of %s is %s" % (pr, st["status"]))
-        elif not st["merged"]:
+            continue
+        if st["merged"]:
+            continue
+        waits = st["draft"] and _waits_for_ready(gh, pr, st)
+        if waits is None:
+            held.append("cannot read %s of %s: whether CI of the draft %s waits for a ready PR is not known"
+                        % (ci.WORKFLOW, _pr_repo(pr), pr))
+        elif waits and st["auto_merge"] and (gated or _gated(hub, job, env)):
+            held.append(_armed(pr))
+        elif waits and st["status"] in ("green", "pending"):
+            to_start.append(pr)
+        elif st["status"] != "green":
+            held.append("CI of %s is %s" % (pr, ci.verdict(st)))
+        else:
             to_merge.append((pr, st["head"], st["draft"]))
     if not held:
         why = _infra_held(job, jid, hub, env, heads)
@@ -1633,6 +1788,12 @@ def _merge_prs(job, jid, prs, gh, env, hub, gated=True, qa_gated=False):
         held += [] if held else _proofs_held(job, jid, hub, {_pr_repo(pr): h for pr, h in heads.items()}, proofs)
     if held:
         return held
+    for pr in to_start:
+        rc, said = gh(["pr", "ready", pr])
+        held.append("%s was a draft: CI started; run done again when it is green" % pr if rc == 0
+                    else "cannot mark %s ready: %s" % (pr, _short(said)))
+    if held:
+        return held
     for pr, head, draft in to_merge:
         if draft:
             rc, said = gh(["pr", "ready", pr])
@@ -1645,6 +1806,12 @@ def _merge_prs(job, jid, prs, gh, env, hub, gated=True, qa_gated=False):
         if why:
             return [why]
     return []
+
+
+def _qa_missing(job, pr, head, reason):
+    """qa.check when he is required, with the reason unless it is only the job's lane."""
+    why = qa.check(job, pr, head, None) if reason else None
+    return "%s; he is required: %s" % (why, reason) if why and reason != qa.BY_LANE else why
 
 
 def _infra_held(job, jid, hub, env, heads):
@@ -2073,7 +2240,8 @@ def _protected(path):
 
 
 def _git(cwd, *args, timeout=300):
-    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+    # no replace refs or grafts: what is read is what a push sends
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_NO_REPLACE_OBJECTS="1", GIT_GRAFT_FILE=os.devnull)
     try:
         p = subprocess.run(["git", "-C", cwd, *args], stdin=subprocess.DEVNULL, capture_output=True, text=True,
                            env=env, timeout=timeout)
@@ -2143,8 +2311,8 @@ def _fix_base(top):
     raise Refused("cannot find origin's default branch")
 
 
-def _fix_scan(top, branch, base, sha):
-    """Check every commit that would be pushed; returns the CI files it changes."""
+def _fix_raw(top, branch, base, sha):
+    """The `--raw` diff lines of every commit that would be pushed; no commits or a merge commit is refused."""
     span = "origin/%s..%s" % (base, sha)
     rc, n, err = _git(top, "rev-list", "--count", span)
     if rc != 0:
@@ -2155,16 +2323,22 @@ def _fix_scan(top, branch, base, sha):
         raise Refused("%s has merge commits: rebase the fix onto origin/%s first" % (branch, base))
     # every commit that would be pushed, renames split into delete + add, so a protected file cannot hide in the
     # history (added then removed), behind a rename, or as a symlink
-    rc, raw, err = _git(top, "-c", "core.quotepath=false", "log", "--no-renames", "--raw", "--format=", span)
+    rc, raw, err = _git(top, "-c", "core.quotepath=false", "log", "--no-renames", "--ignore-submodules=none", "--raw",
+                        "--no-abbrev", "--format=", span)
     if rc != 0:
         raise Refused("cannot read the commits: %s" % err)
-    return _check_raw(raw)
+    return raw
+
+
+def _fix_scan(top, branch, base, sha):
+    """Check every commit that would be pushed; returns the CI files it changes."""
+    return _check_raw(_fix_raw(top, branch, base, sha))
 
 
 def _check_raw(raw):
     """Refuse protected files and symlinks in `--raw` diff lines; returns the CI files they change."""
     bad, links, ci = [], [], []
-    for line in raw.splitlines():
+    for line in raw.split("\n"):  # not splitlines(): a name may hold a unicode line break
         meta, _, path = line.partition("\t")
         if not path:
             continue
@@ -2218,7 +2392,7 @@ def _fix_checks(top, base, out):
         raise Refused("scripts/verify.sh (from origin/%s) failed, nothing pushed: %s" % (base, tail))
 
 
-def _not_installed(top, env):
+def _not_installed(top, env, cmd="fix-pr"):
     """Refuses the checkout a listener runs from: a devops/ branch left there stops its kit updates."""
     from opsctl import updater
     home = env.get("HOME") or os.path.expanduser("~")
@@ -2226,14 +2400,15 @@ def _not_installed(top, env):
         live = updater.live_controller(home, env, (unit,))
         if live and os.path.realpath(live) == os.path.realpath(top):
             raise Refused("nothing pushed: %s is the installed ops-controller checkout. Clone the repo under your "
-                          "cwd, `git fetch %s <branch>:<branch>` into the clone, run fix-pr there, then "
-                          "`git -C %s switch <default branch>` to put this checkout back" % (top, top, top))
+                          "cwd, `git fetch %s <branch>:<branch>` into the clone, run %s there, then "
+                          "`git -C %s switch <default branch>` to put this checkout back" % (top, top, cmd, top))
 
 
 def _fix_pr(hub, jid, role, args, env, out):
     """Devops' only way to change one of the owner's repos: from devops/<topic>, checks green, a plain push (never
     force, never main), a PR and auto-merge (squash) so it lands once CI and the required checks pass. A fix that
     changes CI or the checks gets its PR without auto-merge: the owner merges it."""
+    from opsctl import fastfix
     items = _claim_items(args.proof_file, what="a fix")
     top, branch = _checkout(args.dir)
     _not_installed(top, env)
@@ -2241,6 +2416,7 @@ def _fix_pr(hub, jid, role, args, env, out):
         raise Refused("the checkout is on %r: a fix is pushed only from a branch devops/<short-topic>, never main"
                       % (branch or "a detached HEAD"))
     repo = _fix_remote(top, env, hub, jid)
+    fastfix.refuse_fix_pr(hub, jid, repo, env)
     base, sha = _fetched(top, branch)
     ci = _fix_scan(top, branch, base, sha)
     try:
@@ -2253,6 +2429,11 @@ def _fix_pr(hub, jid, role, args, env, out):
     if not _checked_push(top, base, sha, branch, out, "-u"):
         return 1
     return _fix_open(hub, jid, args, repo, base, branch, ci, out, on_pr)
+
+
+def _fast_fix(hub, jid, role, args, env, out):
+    from opsctl import fastfix
+    return fastfix.command(hub, jid, args, env, out)
 
 
 REPO_NAME = re.compile(r"(?!\.)[A-Za-z0-9_.-]{1,100}")
@@ -2400,7 +2581,7 @@ def _ci_scan(top, branch, base, sha):
                         *own)
     if rc != 0:
         raise Refused("cannot read the commits: %s" % err)
-    lines = raw.splitlines()
+    lines = raw.split("\n")
     for m in _git(top, "rev-list", "--merges", *own)[1].split():
         parents = _git(top, "rev-list", "--parents", "-n", "1", m)[1].split()[1:]
         for p in parents[1:]:
@@ -2413,7 +2594,7 @@ def _ci_scan(top, branch, base, sha):
         rc, hand, err = _git(top, "-c", "core.quotepath=false", "diff", "--no-renames", "--raw", auto, m)
         if rc != 0:
             raise Refused("cannot read merge %s: %s" % (m[:7], err))
-        lines += hand.splitlines()
+        lines += hand.split("\n")
     ci = _check_raw("\n".join(lines))
     if ci:
         raise Refused("a CI fix on the PR branch never changes CI or the checks (%s): use fix-pr, the owner merges "
@@ -2927,9 +3108,9 @@ def _target_note(hub, jid, role, args, env, out):
 ACTIONS = {"board": _board, "show": _show, "chat": _chat, "history": _history, "progress": _progress, "ask": _ask, "new-repo": _new_repo, "helpmee": _helpmee, "infra-approve-from-task": _infra_approve_from_task,
            "infra-helpmee": _infra_helpmee, "imagegen": _imagegen,
            "direction": _direction, "answer": _answer,
-           "qualify": _qualify, "review": _review, "qa-request": _qa_request, "qa": _qa, "done": _done, "pr-drop": _pr_drop,
+           "qualify": _qualify, "review": _review, "pr-ready": _pr_ready, "qa-request": _qa_request, "qa": _qa, "done": _done, "pr-open": _pr_open, "pr-drop": _pr_drop,
            "finish": _finish, "mode": _mode, "flag": _flag,
-           "restart": _restart, "park": _park, "attachments": _attachments, "attach": _attach, "fix-pr": _fix_pr, "repo-create": _repo_create, "ci-push": _ci_push,
+           "restart": _restart, "park": _park, "attachments": _attachments, "attach": _attach, "fix-pr": _fix_pr, "fast-fix": _fast_fix, "repo-create": _repo_create, "ci-push": _ci_push,
            "handback": _handback, "finding": _finding, "followup": _followup, "spawn-fix": _spawn_fix, "target-note": _target_note,
            "propose-project": _propose_project,
            "check-result": _check_result, "check-fix": _check_fix, "check-site": _check_site, "owner-step": _owner_step,

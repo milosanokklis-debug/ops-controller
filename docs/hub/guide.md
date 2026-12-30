@@ -10,15 +10,15 @@ API: `opsctl docs api` (ops-hub's `docs/api.md`; it says so when that is not ava
 - Lane console: the owner's session for one lane; creates, approves and answers jobs on the owner's behalf.
 - Concierge: the owner's session above the lanes; does the same in every lane and passes messages to lane consoles.
 - BigBossSteven: answers Builder questions and, for `auto`-drive jobs, the Qualifier's first.
-- Qualifier: reads the repos, asks the owner, stores the handoff, brief, Builder, tier and mode.
+- Qualifier (in an AI-managed project the Job-planner): reads the repos, asks the owner, stores the handoff, brief, Builder, tier and mode.
 - Builder: builds the approved handoff test first and opens the PR. A local-builder works on the PC with no PR.
 - Verifier: in critical mode, an independent check of the branch at the PR head.
 - QA Kevin: the final reviewer of a PR, when the job requires him.
-- Taskmaster: tests a finished job on the version that runs; problems become fix jobs, owner steps become to-dos.
-- Devops: fixes stalled sessions, tooling, auth and red CI.
+- Taskmaster: tests a finished job (a managed project once, at its end) on the version that runs; problems become fix jobs, owner steps become to-dos.
+- Devops: fixes stalled sessions, tooling, auth and red CI; in an AI-managed project with fast fixes (`opsctl docs devops`).
 - Auditors: check agents and hub code, file findings and start fix jobs.
 - Project manager (PM, `opsctl docs pm`): one per AI-managed project and standing board (jobs without a project); gets
-  questions, failures and flags first. Projects also have a Project-Planner, Qualifier and scribe, classic ones a manager.
+  questions, failures, flags and the owner's messages. Projects also have a Planner, Qualifier and scribe, classic ones a manager.
 
 ## What counts as an instruction
 
@@ -72,23 +72,23 @@ Builder ends its turn and the listener resumes it. Still old after the pass: a d
 
 ## Pull request and merge
 
-1. The Builder opens a draft PR before its first step and pushes to it after each one. With a gate it stays a draft.
-2. CI must be green. Red CI sets the `devops` flag; Devops fixes it or hands it back to the Builder.
+1. The Builder pushes each step to a draft PR. Once its full checks pass, `opsctl job pr-ready` starts CI, which then runs
+   only on a new push (`greenlight.yml` lists `ready_for_review`). Where CI runs on drafts, a gated PR stays a draft.
+2. Every required check must pass on the last commit. Red CI sets `devops`; Devops fixes it or hands it back.
 3. Light, no QA Kevin, no proofs: the Builder marks the PR ready and merges, then `opsctl job done` checks it.
-4. Otherwise `opsctl job done` merges, pinned to the head, only when every gate the job has passes there: review and
-   verdict PASS (critical), QA Kevin's PASS, the step proofs, and a work-lane job's infra limits. A later push needs
-   them again.
+4. Otherwise auto-merge stays off and `opsctl job done` merges once every gate passes at the head: review and verdict PASS
+   (critical), QA Kevin's PASS, the step proofs, a work-lane job's infra limits. A later push needs them again.
 
-QA Kevin is required for every PR job on the work and hub lanes, and on the personal lane when the `qa_kevin`
-setting is on. The Builder asks with `opsctl job qa-request`. On FAIL it is resumed to fix; on PASS, to run `done`.
+QA Kevin is required for every PR job on the work and hub lanes, and on the personal lane when `qa_kevin` is on; in an
+AI-managed project only for a risky PR, on every lane (`done` says why). Ask with `qa-request`; FAIL: fix, PASS: `done`.
 
 ## Questions
 
 - A Builder asks with `opsctl job ask` and ends its turn. The PM or BigBossSteven answers. A question that asks to spend money,
   publish or message, act on a secret or account, delete data or change the goal goes to the owner as a HELPMEE, a
   question only the owner answers.
-- A Qualifier's question goes to the owner (`needs_answers`). For AUTO jobs BigBossSteven tries first; for PLAN jobs
-  the owner answers in the chat.
+- A Qualifier's question goes to the owner (`needs_answers`). For AUTO jobs BigBossSteven tries first; for PLAN jobs the
+  owner answers in the chat, but an AI-managed project's PM first gets a Job-planner's `Does not fit:` and `More jobs:`.
 - A Qualifier asks for a new repo with `opsctl job new-repo ask`: only the owner approves it, BigBossSteven leaves
   it. After the owner approves, `new-repo create` makes it private. Never on the hub lane.
 - A Builder or Devops makes a new empty repo the task asks for with `opsctl job repo-create`: no approval step,

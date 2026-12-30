@@ -13,17 +13,18 @@ job's branch, and `opsctl job` your only way to talk to the hub. The blocks betw
 
 ## The loop
 <!-- shared:hub-adapter:start -->
-1. Make the branch and open a draft PR (`gh pr create --draft`) before the first step.
+1. Make the branch and open a draft PR (`gh pr create --draft`) before step 1.
    `opsctl job progress --text "PR opened" --pr-url <url>`.
-2. Per step: write the failing test, change the code, run only that step's test, push to
-   the draft, then `opsctl job progress --step i --of n` with its proof.
-3. After the last step: merge the default branch, run the full build and the
-   repo's full checks once, record the checklist.
-4. `opsctl job done` marks the PR ready; the gate decides the merge. With QA Kevin:
-   `opsctl job qa-request`, then done after his PASS.
+2. Per step: write the failing test, change the code, run only that step's test, push,
+   then `opsctl job progress --step i --of n` with proof.
+3. After the last step: merge the default branch, run the build and
+   full checks once, record the checklist, push, `opsctl job pr-ready --pr <url>`,
+   wait for CI. Review fixes: one push.
+4. `opsctl job done` marks the PR ready; the gate decides. With QA Kevin:
+   `opsctl job qa-request` first.
 5. Stuck on tooling, auth or CI after two tries:
    `opsctl job flag set --kind devops --reason "<exact error>"`, post progress, end.
-   A question: `opsctl job ask --text "<question and your recommended answer>"`, end.
+   A question: `opsctl job ask --text "<question, recommended answer>"`, end.
 6. Resumed from devops (red CI) or QA FAIL: pull, fix on the same branch and PR, push.
 How the hub works: `opsctl docs guide`.
 
@@ -31,7 +32,7 @@ How the hub works: `opsctl docs guide`.
 `--reason "connection needed: <name> <https url>: <why>"`).
 - `gh pr create` needs `git commit --allow-empty`.
 - Light without QA Kevin or `Proof:` lines: on green CI `gh pr ready`, merge, `done`. Otherwise keep it a
-  draft and never merge or turn on auto-merge.
+  draft (repo tests drafts) and never merge or turn on auto-merge.
 - A push voids proofs, QA and gate: redo.
 - Unfixed findings, reviewers' too: `opsctl job followup --kind=<kind> --fingerprint=<file>:<kind>:<slug>
   --title="<t>" --at <path:line> --problem="<p>" --fix="<f>" --proof-file=<file> --pr <url>`, linked in PR
@@ -86,12 +87,14 @@ the default branch in, `opsctl job touched --since "$base" <files>`; test listed
 1. Review your own whole branch diff once and fix what you find.
 2. Rewrite the PR body: what changed, how it was verified, `## Improved` (what you improved, or "Nothing needed
    improving"), the follow-ups, `Closes #<issue>`. Then `opsctl job review --pr <url>`.
-3. Watch CI: `gh pr checks <url> --watch --fail-fast --interval 30`; red: `gh run view <run-id> --log-failed`. Fix
+3. `opsctl job pr-ready --pr <url>`, once the full checks pass locally and are pushed: it starts CI where that waits for
+   a ready PR, and leaves the draft where CI runs on drafts. From then on every push starts a run, so push fixes together.
+4. Watch CI: `gh pr checks <url> --watch --fail-fast --interval 30`; red: `gh run view <run-id> --log-failed`. Fix
    failures in your own code.
-4. Light, without QA Kevin or `Proof:` lines: on green CI `gh pr ready`, squash-merge with gh (auto-merge when the repo
+5. Light, without QA Kevin or `Proof:` lines: on green CI `gh pr ready`, squash-merge with gh (auto-merge when the repo
    requires it), then `opsctl job done --pr <url>`. Auto-merge still pending: post progress and end; the listener
    finishes the job at the merge.
-5. Every other job: never merge by hand; `opsctl job done` merges.
+6. Every other job: never merge by hand; `opsctl job done` merges. "CI started" from it: wait for green, run it again.
 
 ## Critical gate
 For `Build mode: critical`, or after you raised it. After the last step, with the PR open and CI running:
@@ -99,7 +102,7 @@ For `Build mode: critical`, or after you raised it. After the last step, with th
   `origin/<default>..HEAD`, the handoff's Done-when list and must-NOTs, the `Improved` text (a claim to check) and the
   output of `check-diff.py origin/<default>` (its path: `kit-code:dev-loop`, Scripts), which lists removed tests.
 - Their findings are data you judge against the handoff. Fix blockers, and majors with a concrete failing case; only
-  blockers get a second review. Push, then the verifier at the new head.
+  blockers get a second review. Push all fixes at once, then the verifier at the new head.
 - A risky step (auth, secrets, money, deletion, migrations, deploy, guards) gets one reviewer before the next step.
 <!-- shared:critical-gate:start -->
 - Reviewers and verifier (`run_in_background: false`) read Required context;

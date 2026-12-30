@@ -138,6 +138,9 @@ def fake_gh(state, args):
         return 0, "commented"
     if call == "label create":
         return 0, ""
+    if rest[:1] == ["api"] and "/rules/branches/" in rest[1]:
+        return 0, json.dumps([{"type": "required_status_checks", "parameters": {
+            "required_status_checks": [{"context": "verify"}]}}])
     if call == "issue view" and issue:
         show = issue
     elif call == "issue list":

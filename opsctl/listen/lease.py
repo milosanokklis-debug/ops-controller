@@ -80,7 +80,8 @@ class LeaseMixin:
                 else:
                     self.slots[jid] = s
                     self.log("job %s: its %s ended while the listener was down" % (jid, s["role"]))
-                    self._run_row(s["role"], jid, s.get("log"), s.get("started_at"), now, agent=s.get("agent"))
+                    self._run_row(s["role"], jid, s.get("log"), s.get("started_at"), now, agent=s.get("agent"),
+                                  resumed=s.get("resumed", False))
                     self._ended(jid, s, -1, now)
                 continue
             self.slots[jid] = s
@@ -103,7 +104,7 @@ class LeaseMixin:
                 h.kill()
             # its reap never comes: the run's final row goes now (v3.18)
             self._run_row(s.get("role"), jid, s.get("log"), s.get("started_at"), time.time() if now is None else now, alive,
-                          s.get("agent"))
+                          s.get("agent"), s.get("resumed", False))
         self.slots.pop(jid, None)
         self.log("job %s: %s; slot dropped" % (jid, why))
 

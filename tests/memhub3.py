@@ -17,6 +17,14 @@ LEASE = 600
 KINDS = ("stalled", "question", "helpmee", "devops", "usage")
 
 
+def _pm_fact_ok(f):
+    """What the hub checks of an event in the PM log (ops-hub src/routes/pm-log.ts); it counts text in UTF-16 units."""
+    def text(v, most):
+        return isinstance(v, str) and 0 < len(v.encode("utf-16-le")) // 2 <= most
+    return text(f["event"], 200) and text(f["line"], 300) and re.fullmatch(r"[a-z][a-z-]{0,39}", f["kind"]) is not None \
+        and (f.get("job_id") is None or text(f["job_id"], 200))
+
+
 def _err(status, code, detail=None):
     if status == 409 and code == "lease_lost":
         raise LeaseLost(code, status, {"error": code})
@@ -1042,7 +1050,9 @@ class DeviceHub:
             _err(422, "bad_body")
         for s in steps:
             if not {"step", "event", "kind", "line", "at"} <= set(s) <= fact | {"step", "at", "run_key", "outcome", "started_at"} \
-                    or s.get("outcome") not in outcomes[s["step"]] or len(s["line"]) > 300:
+                    or s.get("outcome") not in outcomes[s["step"]] or not _pm_fact_ok(s) \
+                    or not re.fullmatch(r"[A-Za-z0-9._:-]{1,100}", s.get("run_key", "-")) \
+                    or "started_at" in s and (s["step"] != "ended" or not isinstance(s["started_at"], str) or s["started_at"] > s["at"]):
                 _err(422, "bad_body", repr(s))
             same = (bid, s["event"], s["step"], s.get("run_key") or s["at"])
             if same not in [(b, x["event"], x["step"], x.get("run_key") or x["at"]) for b, x in self.w.pm_steps]:
@@ -1050,6 +1060,7 @@ class DeviceHub:
         if state:
             if set(state) != {"at", "running", "waiting", "runs", "runs_day", "limit", "hold"} \
                     or set(state["running"] or fact | {"since"}) != fact | {"since"} \
+                    or state["running"] and not _pm_fact_ok(state["running"]) \
                     or set(state["waiting"] or ("count", "kind", "line", "since")) != {"count", "kind", "line", "since"}:
                 _err(422, "bad_body", repr(state))
             self.w.pm_states[bid] = copy.deepcopy(state)

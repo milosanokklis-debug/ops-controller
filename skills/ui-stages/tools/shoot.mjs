@@ -1,26 +1,28 @@
 #!/usr/bin/env node
 // shoot.mjs: screenshots and a health report of a local page.
-// Usage: node shoot.mjs <file-or-local-url> <out-dir> [--widths 1440,390] [--stops 6] [--wait 1500] [--reduced-motion]
+// Usage: node shoot.mjs <file-or-local-url> <out-dir> [--widths 1440,390] [--stops 6] [--wait 1500] [--reduced-motion] [--timeout <seconds>]
 // Writes <out-dir>/<width>-<n>.png per scroll stop and report.json (console errors, exceptions, external requests,
 // horizontal overflow, fonts declared vs loaded, h1 count, images without alt).
-// Exit 0 clean, 3 problems found, 2 usage (a remote target is refused), 1 tool failure.
+// The whole run ends after --timeout seconds (default: 120 plus twice the planned waiting), a single browser call after 60.
+// Exit 0 clean, 3 problems found, 2 usage (a remote target is refused), 1 tool failure (a time limit too).
 import { mkdirSync, writeFileSync, readdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { launch, sleep, isExternal, isLocal, blockExternal } from './lib/cdp.mjs';
+import { launch, sleep, timeLimit, isExternal, isLocal, blockExternal } from './lib/cdp.mjs';
 
 const args = process.argv.slice(2);
-if (args.length < 2) { console.error('usage: shoot.mjs <file-or-local-url> <out-dir> [--widths 1440,390] [--stops 6] [--wait 1500] [--reduced-motion]'); process.exit(2); }
+if (args.length < 2) { console.error('usage: shoot.mjs <file-or-local-url> <out-dir> [--widths 1440,390] [--stops 6] [--wait 1500] [--reduced-motion] [--timeout <seconds>]'); process.exit(2); }
 if (!isLocal(args[0])) { console.error(`REFUSED: ${args[0]} is not a local page; capture.mjs takes public ones`); process.exit(2); }
 const opt = (n, d) => { const i = args.indexOf('--' + n); return i > -1 ? args[i + 1] : d; };
 const target = /^(https?|file):/.test(args[0]) ? args[0] : pathToFileURL(resolve(args[0])).href;
 const outDir = resolve(args[1]);
 const widths = opt('widths', '1440,390').split(',').map(Number);
 const stops = Number(opt('stops', 6)), wait = Number(opt('wait', 1500));
+const report = { target, consoleErrors: [], exceptions: [], externalRequests: [], blockedRequests: [], viewports: {} };
+// process.exit kills Chrome (launch's exit hook); a hung page would never answer a close
+const limit = timeLimit(args, widths.length * (wait + 800 + stops * 1300), over => { report.fatal = over; save(); process.exit(1); });
 mkdirSync(outDir, { recursive: true });
 for (const f of readdirSync(outDir)) if (/^\d+-\d+\.png$/.test(f)) rmSync(join(outDir, f));
-
-const report = { target, consoleErrors: [], exceptions: [], externalRequests: [], blockedRequests: [], viewports: {} };
 let code = 0, c;
 try {
   c = await launch();
@@ -55,12 +57,18 @@ try {
       writeFileSync(join(outDir, `${w}-${s + 1}.png`), Buffer.from(shot.data, 'base64'));
     }
   }
+} catch (e) { report.fatal = String(e); code = 1; }
+clearTimeout(limit);
+await c?.close();
+const bad = save();
+process.exit(code || (bad ? 3 : 0));
+
+// writes report.json and the summary line; returns how many problems the page has
+function save() {
   report.externalRequests = [...new Set(report.externalRequests)];
   report.blockedRequests = [...new Set(report.blockedRequests)];
-} catch (e) { report.fatal = String(e); code = 1; }
-await c?.close();
-writeFileSync(join(outDir, 'report.json'), JSON.stringify(report, null, 2));
-const vp = Object.entries(report.viewports);
-const bad = report.consoleErrors.length + report.exceptions.length + report.externalRequests.length + vp.filter(([, v]) => v.overflowX).length;
-console.log(JSON.stringify({ out: outDir, consoleErrors: report.consoleErrors.length, exceptions: report.exceptions.length, externalRequests: report.externalRequests.length, overflowX: Object.fromEntries(vp.map(([k, v]) => [k, v.overflowX])), heights: Object.fromEntries(vp.map(([k, v]) => [k, v.height])), fontsNotLoaded: Object.fromEntries(vp.map(([k, v]) => [k, v.fontsDeclaredNotLoaded])), fatal: report.fatal }));
-process.exit(code || (bad ? 3 : 0));
+  writeFileSync(join(outDir, 'report.json'), JSON.stringify(report, null, 2));
+  const vp = Object.entries(report.viewports);
+  console.log(JSON.stringify({ out: outDir, consoleErrors: report.consoleErrors.length, exceptions: report.exceptions.length, externalRequests: report.externalRequests.length, overflowX: Object.fromEntries(vp.map(([k, v]) => [k, v.overflowX])), heights: Object.fromEntries(vp.map(([k, v]) => [k, v.height])), fontsNotLoaded: Object.fromEntries(vp.map(([k, v]) => [k, v.fontsDeclaredNotLoaded])), fatal: report.fatal }));
+  return report.consoleErrors.length + report.exceptions.length + report.externalRequests.length + vp.filter(([, v]) => v.overflowX).length;
+}

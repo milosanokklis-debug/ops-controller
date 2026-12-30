@@ -1,11 +1,9 @@
 # Changelog
 
 ## Unreleased
-- Status reports. Ask a lane console for the status and it runs `opsctl console report`; ask the Concierge and
-  `opsctl concierge report` covers every lane (`--lane work` for one). Each says what needs you, what finished, what is
-  running and what is stuck. The hub writes the text, so no model reads the jobs. Once a day at 08:00 it also puts the
-  report in the console's chat when something changed; `--at 09:00` moves it, `--at off` stops it. Needs hub v3.122
-  (job 8cbd278a).
+- A screenshot, render or capture run always ends by itself. A page that keeps the browser busy used to hang it for days.
+  Every browser call now has 60 s. `shoot.mjs` and `render.mjs` also end after 120 s plus twice their planned waiting
+  (`--timeout <seconds>` changes it). At a limit the tool fails and closes its Chrome (job fc49e3f2).
 - A run reports only its own cost. A run without a result line reports none (it was 0), and a resumed session whose first
   result has only the session's total reports none instead of counting the earlier runs again. The listener and the
   consoles keep over a restart whether a run was resumed. The cost in the evidence of a slow or repeating job is the hub's
@@ -21,6 +19,11 @@
   owner's memory items) come from the listener's own record of the run it started, matched to the live process, and no
   longer from the environment. The PM's Bash is denied that record and direct hub calls. What is left: `docs/design.md`
   (job cb0e3f73).
+- Status reports. Ask a lane console for the status and it runs `opsctl console report`; ask the Concierge and
+  `opsctl concierge report` covers every lane (`--lane work` for one). Each says what needs you, what finished, what is
+  running and what is stuck. The hub writes the text, so no model reads the jobs. Once a day at 08:00 it also puts the
+  report in the console's chat when something changed; `--at 09:00` moves it, `--at off` stops it. Needs hub v3.122
+  (job 8cbd278a).
 - CI runs once a PR is ready, and again only after a new push. `opsctl job pr-ready` marks a finished PR ready in a repo
   whose `greenlight.yml` waits for that; a critical or QA Kevin PR may then be ready before its gate, never with
   auto-merge armed. A PR is green only when every required check succeeded on its last commit: a missing, skipped or

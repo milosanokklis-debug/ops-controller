@@ -347,6 +347,12 @@ alert('stop'); onbeforeunload=()=>'stay';
         self.assertIn("MB", got["reason"])
         self.assert_no_files()
 
+    def test_fc49e3f2_a_page_that_stops_answering_is_a_failed_capture(self):
+        got = self.capture({"/": html(PAGE + "<script>for(;;){}</script>")}, callMs=3000)
+        self.assertEqual(got["status"], "failed", got)
+        self.assertIn("no reply to", got["reason"])
+        self.assert_no_files()
+
     def test_AC_2_9_chrome_keeps_its_sandbox_and_gets_no_secrets(self):
         fake, seen = os.path.join(self.tmp, "chrome"), os.path.join(self.tmp, "seen")
         with open(fake, "w") as f:

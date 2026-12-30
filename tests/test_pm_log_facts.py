@@ -13,3 +13,8 @@ class FactTest(unittest.TestCase):
     def test_the_line_is_one_line_within_the_hubs_limit(self):
         self.assertEqual(fact("failed:j1", "failed", "a\nb  c", "j1")["line"], "a b c")
         self.assertEqual(len(fact("failed:j1", "failed", "x" * 400, "j1")["line"]), 300)
+
+    def test_the_line_is_cut_as_the_hub_counts_it(self):
+        line = fact("failed:j1", "failed", "x" + "\U0001f680" * 200, "j1")["line"]
+        self.assertEqual(line, "x" + "\U0001f680" * 149)
+        self.assertLessEqual(len(line.encode("utf-16-le")) // 2, 300)

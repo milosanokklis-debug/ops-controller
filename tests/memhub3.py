@@ -24,7 +24,7 @@ def _err(status, code, detail=None):
 
 
 def marked(q):
-    """v3.121: a steven question whose first line says it waits for the project manager."""
+    """v3.122: a steven question whose first line says it waits for the project manager."""
     return q["audience"] == "steven" and re.match(r"FOR THE PM \(([a-z-]+)\)[^\n]*\n", q["text"])
 
 
@@ -46,7 +46,7 @@ class World:
         self.commands = []         # v3.11 device commands
         self.updates = []          # UpdateResults of timer and manual runs
         self.command_routes = True  # False: an older hub, the command routes answer 404
-        self.owner_path = True     # False: a hub before v3.121, no marked questions for the project manager
+        self.owner_path = True     # False: a hub before v3.122, no marked questions for the project manager
         self.multi_repo = False    # True: a hub with related_repos on qualify and pr_urls on progress (else 422)
         self.multi_pr = True       # False: a hub before v3.98, one merged PR ends the job and prs/settle answers 404
         self.not_achieved = True   # False: a hub before v3.102, complete answers 422 to not_achieved
@@ -556,7 +556,7 @@ class DeviceHub:
         return True
 
     def raise_question(self, qid, note):
-        """v3.121 POST /questions/:id/raise: a question marked for the project manager becomes the owner's."""
+        """v3.122 POST /questions/:id/raise: a question marked for the project manager becomes the owner's."""
         self._log("raise_question", qid)
         if not self.w.owner_path:
             _err(404, "not_found")

@@ -1,7 +1,7 @@
 """On a board with a project manager (PM) only the PM raises something to the owner (docs/hub/pm.md, "Ways to the owner").
 
 What an agent or the listener has for the owner becomes an item for the PM: a `steven` question on the job whose first line
-is the mark `FOR THE PM (<kind>)`, then the original text (ops-hub contract v3.121, src/owner-path.ts). What would have been
+is the mark `FOR THE PM (<kind>)`, then the original text (ops-hub contract v3.122, src/owner-path.ts). What would have been
 a HELPMEE flag, a button or a to-do, and what the hub takes no question for, stays on this device, one file each in
 $OPSCTL_STATE_DIR/pm-items, until the PM settled or raised it; all but a to-do hold the job as a HELPMEE does (holds).
 """
@@ -75,7 +75,7 @@ def has_pm(hub, job, env):
 
 
 def hand_over(hub, job, kind, text, env, args=None, waits=True):
-    """True when the PM got the item, False when the caller asks the owner as before: no PM, or a hub before v3.121.
+    """True when the PM got the item, False when the caller asks the owner as before: no PM, or a hub before v3.122.
     waits: as a question the agent waits for. args: what the owner's button or to-do needs."""
     if not job or asks_owner_himself(job) or not has_pm(hub, job, env):
         return False
@@ -161,7 +161,7 @@ def raise_to_owner(hub, item, note):
                 return False
             if e.status != 404:
                 raise
-            if hub.ask(jid, text if kind in EXACT else led(text), audience="owner") is False:  # a hub before v3.121
+            if hub.ask(jid, text if kind in EXACT else led(text), audience="owner") is False:  # a hub before v3.122
                 raise HubError("ask refused")
             hub.answer(item["question"], "Escalated to the owner as HELPMEE. Wait for the owner's answer.")
         return True

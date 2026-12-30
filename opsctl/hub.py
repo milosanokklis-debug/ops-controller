@@ -342,7 +342,7 @@ class CliHub:
         return self._ok("POST", "/questions/%s/answer" % _jid(question_id), {"answer": _cap(text)})[1]
 
     def raise_question(self, question_id, note):
-        """hub v3.121: a question marked for the PM becomes the owner's, with the PM's note (404 on a hub before it)."""
+        """hub v3.122: a question marked for the PM becomes the owner's, with the PM's note (404 on a hub before it)."""
         return self._ok("POST", "/questions/%s/raise" % _jid(question_id), {"note": _cap(note)})[1]
 
     def jobs(self, flag=None, state=None, open_only=False, progress_since=None):

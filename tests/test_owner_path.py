@@ -121,7 +121,7 @@ class Texts(unittest.TestCase):
 
     def test_the_pm_doc_says_where_the_rule_holds_and_what_it_leaves_open(self):
         text = self.read("docs/hub/pm.md").split("## Where the rule holds")[-1].split(" ## ")[0]
-        for want in ("`opsctl/owner_path.py`", "the listener", "v3.121", "calls the hub API itself with the device's key",
+        for want in ("`opsctl/owner_path.py`", "the listener", "v3.122", "calls the hub API itself with the device's key",
                      "classic projects", "workspaces", "`standing_board_pm`", "v3.109", "Before Start project"):
             with self.subTest(want=want):
                 self.assertIn(want, text)

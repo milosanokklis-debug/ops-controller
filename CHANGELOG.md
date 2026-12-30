@@ -6,7 +6,7 @@
   and sends you the rest in one message: what is needed, why, what was tried and what it recommends. What only you decide
   (money, deleting data, secrets, logins, a new repo, a changed goal, art direction) still always reaches you, with the
   same buttons. When the PM cannot run you get one notice per board with what waits, and nothing is lost. Boards without a
-  PM work as before. `opsctl pm escalate` now needs `--why`, `--tried` and `--recommend`. Needs hub v3.121; with an older
+  PM work as before. `opsctl pm escalate` now needs `--why`, `--tried` and `--recommend`. Needs hub v3.122; with an older
   hub, what it cannot hold for the PM goes to you as before (job aa34a934).
 - Every AI-managed project starts in PLAN drive. There a Job-planner's `Does not fit:` and `More jobs:` questions now reach
   the project's PM first. It can answer, move or cancel the job, or start a new one, which then waits for the owner's

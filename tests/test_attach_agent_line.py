@@ -30,5 +30,18 @@ class AttachLineTest(unittest.TestCase):
                 self.assertLessEqual(len(lines[0].split()), 30)
 
 
+class FrontmatterTest(unittest.TestCase):
+    def test_1ff85a05_no_plain_value_holds_a_colon_and_a_space(self):
+        """YAML reads `a: b: c` as an error, so such a value needs quotes."""
+        for path in glob.glob(os.path.join(ROOT, "agents", "*.md")):
+            text = read(path)
+            if not text.startswith("---\n"):
+                continue
+            for line in text.split("---\n")[1].splitlines():
+                value = re.sub(r"^[\w-]+:\s*", "", line)
+                with self.subTest(os.path.basename(path), line=line[:60]):
+                    self.assertFalse(value[:1] not in "\"'[{" and ": " in value)
+
+
 if __name__ == "__main__":
     unittest.main()

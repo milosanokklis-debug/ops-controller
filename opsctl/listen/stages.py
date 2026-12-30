@@ -62,13 +62,13 @@ class StagesMixin:
         if h is not None:
             self.slots[jid]["seen_q"] = sorted(set(seen) | set(self.slots[jid].get("seen_q") or []))
 
-    def _run_row(self, role, jid, log, started, ended=None, killed=False, agent=None):
+    def _run_row(self, role, jid, log, started, ended=None, killed=False, agent=None, resumed=False):
         """Tell the hub about a run (v3.18, counts only). Never raises; no log path, no row. agent: the one the run's
         record keeps from its start; without it the job's, or the role's default when the job is not known."""
         try:
             if not agent and role in agents.ROLES:
                 agent = agents.agent_name(role, self.jobs.get(jid))
-            body = runs.run_report(role, jid, log, started, ended, None, killed, agent=agent)
+            body = runs.run_report(role, jid, log, started, ended, None, killed, agent=agent, resumed=resumed)
             if body is not None and self.hub.post_run(body) is False:
                 self.log("job %s: run row for the %s refused by the hub (an old hub has no /runs)" % (jid, role))
         except Exception as e:  # noqa: BLE001  # a report must never stop the poll
@@ -100,7 +100,8 @@ class StagesMixin:
             s = self.slots.get(jid)
             if s is None:
                 continue
-            self._run_row(s.get("role"), jid, s.get("log"), s.get("started_at"), now, rc < 0, s.get("agent"))
+            self._run_row(s.get("role"), jid, s.get("log"), s.get("started_at"), now, rc < 0, s.get("agent"),
+                          s.get("resumed", False))
             if s.get("managed") and s.get("role") == "builder":
                 self._memory_note(jid, h.memory_note())
             self._ended(jid, s, rc, now)
@@ -500,7 +501,8 @@ class StagesMixin:
         chat = plan_q and self._chat_watch(jid, job, h, (overlay or {}).get("GH_TOKEN"))
         self.slots[jid] = {"job_id": jid, "role": role, "pid": getattr(h, "pid", None), "session_id": sid,
                            "cwd": cwd, "model": model, "state": "running", "started_at": now, "dead_at": None,
-                           "repos": self._repos(job), "branch": self._branch(jid, job), "agent": agents.agent_name(role, job),
+                           "resumed": bool(resume), "repos": self._repos(job),
+                           "branch": self._branch(jid, job), "agent": agents.agent_name(role, job),
                            "log": getattr(h, "out_path", None), "seen_q": [q.get("id") for q in _answered(job)]}
         if chat:
             self.slots[jid]["chat"] = True

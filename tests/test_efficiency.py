@@ -57,6 +57,21 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(self.compare(similar(usd=None), minutes=900.0)["usd"], 0)
         self.assertIsNone(efficiency.slow(row("j", bucket=None), row("j", minutes=900.0), similar(bucket=None)))
 
+    def usd_line(self, **numbers):
+        evidence = efficiency.signal("c", self.job, dict(row("j"), **numbers), similar())["evidence"]
+        return [line for line in evidence.splitlines() if "USD" in line]
+
+    def test_the_cost_is_the_hubs_number_and_says_how_many_runs_reported_none(self):
+        compared = "; 5 similar jobs: median 1, upper quartile 1"
+        self.assertEqual(self.usd_line(cost_usd=1234.5678, runs_without_cost=0), ["1234.5678 USD" + compared])
+        self.assertEqual(self.usd_line(cost_usd=3.5, runs_without_cost=2), ["3.5 USD, 2 runs without a cost" + compared])
+        self.assertEqual(self.usd_line(cost_usd=3.5, runs_without_cost=1), ["3.5 USD, 1 run without a cost" + compared])
+        self.assertEqual(self.usd_line(cost_usd=None, runs_without_cost=2), ["unknown USD, 2 runs without a cost"])
+
+    def test_an_older_hub_sends_no_count_of_runs_without_a_cost(self):
+        self.assertEqual(self.usd_line(cost_usd=3.5), ["3.5 USD; 5 similar jobs: median 1, upper quartile 1"])
+        self.assertEqual(self.usd_line(cost_usd=None), [])
+
     def test_the_same_failure_without_ids_numbers_times_and_paths(self):
         a = "npm ERR! at 2026-12-28T10:00:01Z in /home/a/x.ts job 53337a1c-60de-4c70-8689-bb2f916bb1c6: timeout after 30 s"
         b = "npm ERR! at 2026-12-29T23:10:59Z in /srv/b/y.ts job a7b8b8fb-1111-4c70-8689-bb2f916bb1c6: timeout after 45 s"

@@ -48,7 +48,7 @@ class Case(unittest.TestCase):
 
 
 class TestReport(Case):
-    """Job 8cbd278a: the hub writes the lane's status report (v3.120); the console passes its text on."""
+    """Job 8cbd278a: the hub writes the lane's status report (v3.121); the console passes its text on."""
 
     def test_report_prints_the_hubs_text_as_it_is(self):
         text = "Needs you\n- Hub: \"Which port?\"\n\nFinished\n- Hub: Café fix"
@@ -71,7 +71,7 @@ class TestReport(Case):
         self.hub.replies = [(404, {"error": "not_found", "detail": "no route"})]
         rc, out = self.run_cli("report")
         self.assertEqual(rc, 1)
-        self.assertIn("older than v3.120", out)
+        self.assertIn("older than v3.121", out)
         self.assertNotIn("no such job", out)
 
 

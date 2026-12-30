@@ -27,7 +27,7 @@ from opsctl.jobcli import Refused, _Parser
 from opsctl.settings import LANES
 
 TOKEN_ENV = "OPS_CONSOLE_TOKEN"
-HUB_SINCE = {"after-merge": "v3.101", "close-unmet": "v3.106", "report": "v3.120"}
+HUB_SINCE = {"after-merge": "v3.101", "close-unmet": "v3.106", "report": "v3.121"}
 
 
 def parser():
@@ -115,7 +115,7 @@ def parser():
     at = sub.add_parser("attach", help="show the owner images (PNG, JPEG, WebP) in this console")
     at.add_argument("images", nargs="+")
     at.add_argument("--caption", help="one line shown with the images")
-    add_report(sub.add_parser("report", help="the lane's status report, written by the hub (hub v3.120)"))
+    add_report(sub.add_parser("report", help="the lane's status report, written by the hub (hub v3.121)"))
     h = sub.add_parser("history", help="archived console sessions; with an id, that session's messages")
     h.add_argument("id", nargs="?")
     h.add_argument("--limit", type=int)

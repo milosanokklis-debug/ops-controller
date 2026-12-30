@@ -172,6 +172,20 @@ class LaunchCleanupTest(Case):
         self.assertEqual(p.wait(timeout=60), 0)
         self.assert_nothing_left(prefix)
 
+    def test_fc49e3f2_a_cdp_call_without_a_reply_fails(self):
+        script = os.path.join(self.tmp.name, "stuck.mjs")
+        write(script, "import { launch, CallTimeout } from %s;\nconst c = await launch({ callMs: 2000 });\n"
+                      "try { await c.evaluate('for(;;){}'); console.log('replied'); }\n"
+                      "catch (e) { console.log(e instanceof CallTimeout, e.message); }\nawait c.close();\n"
+                      % json.dumps("file://" + os.path.join(TOOLS, "lib", "cdp.mjs")))
+        prefix = os.path.join(self.tmp.name, "uiforge-")
+        self.addCleanup(lambda: [os.kill(pid, signal.SIGKILL) for pid in procs_naming(prefix)])
+        started = time.monotonic()
+        p = run_tree([NODE, script], 30, env=dict(os.environ, TMPDIR=self.tmp.name))
+        self.assertLess(time.monotonic() - started, 10)
+        self.assertEqual(p.stdout.strip(), "true no reply to Runtime.evaluate within 2 s", p.stderr)
+        self.assert_nothing_left(prefix)
+
     def test_AC_3_5_external_requests_are_blocked_and_reported(self):
         write(os.path.join(self.site, "index.html"), "<!doctype html><html lang=en><title>t</title><h1>x</h1>"
                                                      "<img alt='' src='https://example.com/pixel.png'></html>\n")

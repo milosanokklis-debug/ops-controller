@@ -769,9 +769,8 @@ def _answer(hub, jid, role, args, env, out):
     if q is None or q.get("answer") is not None or not (q.get("audience") == "steven" or qualifier_q):
         raise Refused("question %s is not an open steven question of job %s, nor an open Qualifier question of a "
                       "needs_answers job" % (args.question, jid))
-    item = owner_path.marked(q)
-    if item and item[0] in owner_path.OWNER_ONLY:
-        raise Refused("question %s waits for the project manager, who takes it to the owner: leave it open" % args.question)
+    if owner_path.marked(q):
+        raise Refused("question %s waits for the project manager, who settles it or takes it to the owner: leave it open" % args.question)
     if newrepo.reserved(q.get("text")):
         raise Refused("question %s asks the owner to approve a new repo: leave it open for the owner" % args.question)
     if direction.reserved(q.get("text")):

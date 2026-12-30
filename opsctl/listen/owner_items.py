@@ -39,9 +39,7 @@ class OwnerItemsMixin:
         listed = {str(j["id"]): j for j in jobs if isinstance(j, dict) and j.get("flow") == "v3" and not update_notice(j)}
         kept = owner_path.items(self.state_dir)
         for jid, j in listed.items():
-            asked_here = jid in self.qsteven if j.get("state") == "needs_answers" \
-                else jid in self.slots or not j.get("lease_expires_at")
-            for q in _open_questions(j) if asked_here else ():
+            for q in _open_questions(j) if jid in self.slots or not j.get("lease_expires_at") else ():
                 m = owner_path.marked(q)
                 if m and q["id"] not in kept:
                     self._owner_item(q["id"], {"job": jid, "question": q["id"], "kind": m[0], "text": m[1]}, j, now)
@@ -62,8 +60,8 @@ class OwnerItemsMixin:
         if item.get("note"):
             self._send_note(ref, item, job, now)
             return
-        if not item.get("question") and (job is None or item["kind"] != "owner-step" and job.get("state") in ("done", "cancelled")):
-            self.log("job %s is over; dropped for the project manager: %s" % (item["job"], item["text"][:200]))
+        if not item.get("question") and (job is None or item["kind"] != "owner-step" and job.get("state") == "cancelled"):
+            self.log("job %s is cancelled; dropped for the project manager: %s" % (item["job"], item["text"][:200]))
             owner_path.drop(self.state_dir, ref)
             return
         pm, ran = self._pm_takes(item["job"], job, now), self.pm_tries.get(problem(ref), 0)
@@ -102,8 +100,7 @@ class OwnerItemsMixin:
             return
         self.log("job %s: raised to the owner by the system, %s" % (item["job"], why))
         self.pm_tries.pop(problem(ref), None)
-        if note or not item.get("question"):
-            owner_path.drop(self.state_dir, ref)
+        owner_path.drop(self.state_dir, ref)
 
     def _items_with(self, key, board):
         """The board's other waiting items, which go into the run of the item `key`."""

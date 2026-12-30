@@ -9,21 +9,16 @@ import tempfile
 import unittest
 from unittest import mock
 
-from opsctl import browser_gate, browser_session, imagegen, jobcli, newrepo, state, watchdog
+from opsctl import browser_gate, browser_session, imagegen, jobcli, newrepo, owner_path, state, watchdog
 from opsctl.hub import HubError
 from tests import test_art_direction, test_board_pm, test_jobcli, test_owner_action, test_updater
 from tests.memhub3 import marked
-
-try:
-    from opsctl import owner_path
-except ImportError:  # red: the module does not exist yet
-    owner_path = None
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOC = os.path.join(ROOT, "docs", "hub", "pm.md")
 HEADING = "## Ways to the owner"
 OWNER_CALLS = {"add_owner_todo", "ask_branch_repair", "propose_project", "propose_efficiency", "_ask_owner", "_pm_helpmee",
-               "raise_question", "ask_for_the_pm", "raise_to_owner"}
+               "raise_question", "raise_to_owner"}
 
 
 def _constant(node):
@@ -170,7 +165,6 @@ class Commands:
 
     def setUp(self):
         super().setUp()
-        self.assertIsNotNone(owner_path, "opsctl.owner_path is missing")
         self.put_on_board(self.w, self.jid, self.state_dir())
 
     def state_dir(self):
@@ -248,7 +242,8 @@ class JobCommands(Commands):
         ask = ("qualifier", "new-repo", "ask", "--name", "me/launcher", "--why", "the app's code")
         with mock.patch.object(newrepo, "check_free", lambda gh, full: None):
             self.handed(self.run_(*ask), "new-repo", newrepo.question("me/launcher", "the app's code"))
-            self.handed((0, "project manager" + self.run_(*ask)[1]), "new-repo", "me/launcher")
+            self.assertIn("is already open", self.run_(*ask)[1])
+            self.assertEqual(len(self.to_pm()), 1)
 
     def test_browser_sign_in_and_confirm(self):
         self.building()
@@ -266,9 +261,9 @@ class JobCommands(Commands):
             for q in self.w.open_questions(self.jid):
                 q["answer"] = "x"
 
-    def test_steven_cannot_answer_what_only_the_owner_decides(self):
+    def test_steven_answers_nothing_that_waits_for_the_pm(self):
         self.building()
-        for kind in ("new-repo", "direction", "sign-in", "confirm", "branch-repair", "ref-delete", "connection"):
+        for kind in owner_path.OWNER_ONLY + ("imagegen", "helpmee", "question"):
             self.hub.ask(self.jid, owner_path.mark(kind, "text"))
             rc, out = self.run_("steven", "answer", "--question", self.w.questions[-1]["id"], "--text", "yes")
             self.assertEqual(rc, 2, out)
@@ -296,13 +291,15 @@ class DirectionCommands(Commands):
     def test_the_question_and_failed_images(self):
         self.as_builder()
         self.handed(self.direction(*self.options()), "direction", test_art_direction.PREFIX + "Which look?")
-        self.handed((0, "project manager" + self.direction(*self.options())[1]), "direction", "Which look?")
+        self.assertIn("open already", self.direction(*self.options())[1])
+        self.assertEqual(len(self.to_pm()), 1)
 
     def test_failed_images(self):
         self.as_builder()
         failed = ("builder", "direction", "--round", "1", "--failed", "no login")
         self.handed(self.run_(*failed), "direction", test_art_direction.FAILED % "no login", rc=3)
-        self.handed((0, "project manager" + self.run_(*failed)[1]), "direction", "no login")
+        self.assertIn("open already", self.run_(*failed)[1])
+        self.assertEqual(len(self.to_pm()), 1)
 
 
 class ProjectDirection(ProjectBoard, DirectionCommands, setup_of(test_art_direction.DirectionTest)):
@@ -410,10 +407,6 @@ class ProjectInfra(ProjectBoard, InfraCommands, setup_of(test_jobcli.InfraSteven
 
 class StandingInfra(StandingBoard, InfraCommands, setup_of(test_jobcli.InfraStevenTest)):
     pass
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class ListenerWays:
@@ -608,6 +601,49 @@ class ListenerWays:
         self.run_for(300)
         self.assertEqual((self.items(), self.helpmees()), ({}, []), name)
 
+    def test_an_item_of_a_done_job_is_not_lost(self):
+        """The leaked key still has to be rotated: the hub takes no HELPMEE of a done job, so the owner gets a to-do."""
+        self.keep(text="rotate the leaked key")
+        self.closed(self.jid, "done")
+        self.left_by_the_pm(3)  # a project also has its review run
+        self.assertEqual(self.kinds_of_pms().count("owner"), 2)
+        (todo,) = [t for t in self.w.owner_todos] or [{"steps": f["reason"]} for f in self.helpmees()]
+        self.assertIn("rotate the leaked key", todo["steps"])
+        self.assertEqual(self.items(), {})
+        self.run_for(4000)
+        self.assertEqual(len(self.w.owner_todos) + len(self.helpmees()), 1)
+
+    def test_a_kept_message_of_a_job_that_got_done_goes_out(self):
+        name = self.keep()
+        self.run_for(120)
+        self.w._set_flag(self.jid, "helpmee", "PM: which host?", "device:d1")
+        self.asks(name)
+        self.end("pm")
+        self.w._clear_flag(self.jid, "helpmee", "person:owner")
+        self.closed(self.jid, "done")
+        self.run_for(4000)
+        self.assertEqual(self.items(), {})
+        said = [t["steps"] for t in self.w.owner_todos] + [f["reason"] for f in self.helpmees()]
+        self.assertEqual(len([t for t in said if "Pay it" in t and "the staging host is gone" in t]), 1, said)
+
+    def test_a_browser_question_raised_as_a_flag_is_found_by_its_gate_and_is_no_new_event(self):
+        text = browser_gate.SIGN_IN + ": a sign-in page"
+        self.keep("sign-in", text)
+        self.left_by_the_pm()
+        (f,) = self.helpmees()
+        waits = browser_gate.waiting(self.hub.job(self.jid))
+        self.assertEqual((waits and waits["id"], waits and waits["open"]), (f["id"], True))
+        self.run_for(1200)
+        self.assertEqual(self.kinds_of_pms(), ["owner", "owner"], "the PM does not get his own HELPMEE back")
+
+    def test_a_qualifiers_question_is_found_after_the_listener_forgot_who_asked(self):
+        self.w.jobs[self.jid].update(state="qualifying")
+        self.hub.ask(self.jid, owner_path.mark("question", "Which shop?"), audience="steven")
+        self.w.jobs[self.jid].update(state="needs_answers", holder=None, lease_expires_at=None)
+        self.L.qsteven.clear()
+        self.run_for(120)
+        self.assertIn("Which shop?", self.said())
+
     def test_items_that_wait_together_share_a_run(self):
         self.w._set_flag(self.jid, "stalled", "no activity", "device:d1")
         self.run_for(60)
@@ -775,3 +811,7 @@ class KitUpdate(test_updater.Case):
         (item,) = owner_path.items(self.sd).values()
         self.assertEqual((item["job"], item["kind"]), ("b1", "helpmee"))
         self.assertIn("still fails after a devops fix", item["text"])
+
+
+if __name__ == "__main__":
+    unittest.main()

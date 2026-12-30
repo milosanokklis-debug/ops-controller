@@ -552,7 +552,7 @@ def _escalate(a):
     raised = owner_path.raise_to_owner(a.hub, item, note)
     if not raised:
         owner_path.keep_note(sd, item, note, x.question)
-    elif x.question in owner_path.items(sd):
+    elif x.question:
         owner_path.drop(sd, x.question)
     a.log(say("%s; tried: %s; recommended: %s" % (x.text, x.tried, x.recommend)))
     a.out.write("escalated\n" if raised else "another HELPMEE is open on job %s: yours is kept and sent when that one is cleared\n" % jid)

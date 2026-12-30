@@ -19,7 +19,10 @@ from opsctl.proof import Refused
 MARK = re.compile(r"FOR THE PM \(([a-z-]+)\)\n")
 MARK_MAX = 60  # what a gate compares word for word must fit in one question with it
 EXACT = ("new-repo", "direction", "sign-in", "confirm")  # a gate compares their text word for word: nothing is added to it
-OWNER_ONLY = EXACT + ("infra", "branch-repair", "ref-delete", "connection")
+OWNER_ONLY = EXACT + ("infra", "branch-repair", "ref-delete", "connection", "imagegen")
+TEXT_FIRST = EXACT + ("connection",)  # a gate, or the hub, knows their HELPMEE by how it starts
+REASON_MAX = 2000  # the hub's cap on a HELPMEE
+RAISED = re.compile(r"(?:^|\n\n)PM(?: limit)?: ")  # in a HELPMEE the PM raised, or the system for him
 WHY_MAX = 1000  # the hub's cap on the reason of a branch repair or deletion
 PLANNING = ("draft", "qualifying", "needs_answers")
 ITEMS = "pm-items"
@@ -150,8 +153,9 @@ def helpmee(hub, jid, reason):
 
 
 def raise_to_owner(hub, item, note):
-    """The owner gets an item in the form its kind has: the question itself, the button, the to-do or a HELPMEE. False while
-    another HELPMEE is open on the job. item: {job, kind, text, args} and `question`, its id, when it is one."""
+    """The owner gets an item in the form its kind has: the question itself, the button, the to-do or a HELPMEE; on a done job,
+    where the hub takes no HELPMEE, a to-do. False while another HELPMEE is open on the job. item: {job, kind, text, args} and
+    `question`, its id, when it is one."""
     jid, kind, text, args = item["job"], item["kind"], item["text"], item.get("args") or {}
     lead = note if note.startswith("PM limit:") else "PM: " + note
     led = lambda t: "%s\n\n%s" % (lead, t) if t else lead
@@ -177,4 +181,11 @@ def raise_to_owner(hub, item, note):
     except HubError as e:
         if e.status not in (404, 409, 422):
             raise  # refused: he still hears of it, without the button
-    return helpmee(hub, jid, "%s\n\n%s" % (text, lead) if kind == "connection" else led(text))
+    try:
+        return helpmee(hub, jid, "%s\n\n%s" % (text[:REASON_MAX - len(lead) - 2], lead) if kind in TEXT_FIRST else led(text))
+    except HubError as e:
+        if e.status != 409:
+            raise
+    hub.add_owner_todo(jid, {"fingerprint": "pm-" + _name(jid, kind, text or note), "title": (text or note).strip().splitlines()[0][:200],
+                             "steps": led(text), "blocks": "Nothing in the hub: the job is done, this is left over."})
+    return True

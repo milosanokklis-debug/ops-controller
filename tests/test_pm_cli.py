@@ -1007,7 +1007,7 @@ class OwnerItems(PmCase):
         refs = [self.waiting(k, t) for k, t in (
             ("infra", "HELPMEE (infra overrun): 9"), ("sign-in", "Open x"), ("confirm", "Press x"), ("new-repo", "o/new"),
             ("direction", "ART DIRECTION (round 1)"), ("question", "please paste the API key"),
-            ("helpmee", projectcli.NOT_ACHIEVED + " x"))]
+            ("imagegen", "HELPMEE (image generator): x"), ("helpmee", projectcli.NOT_ACHIEVED + " x"))]
         refs += [self.kept(k, "x " + k, {}) for k in ("branch-repair", "ref-delete", "connection")]
         for ref in refs:
             with self.subTest(ref=ref):

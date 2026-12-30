@@ -123,7 +123,7 @@ Only you raise something to the owner on your board. Every way an agent, the lis
 | No QA Kevin verdict | `opsctl/listen/qa_watch.py` `_qa_job` | You | The owner |
 | A gate, after-merge items, drops the hub refused | `opsctl/listen/ci_watch.py` `_gate_holds`, `_after_merge_resume`, `_ask_about_drops` | You | The owner |
 | A kit update that fails after a Devops fix | `opsctl/updater.py` `board` | You | The owner |
-| What you raise, or the system for you, in the form its kind needs | `opsctl/owner_path.py` `raise_to_owner`, `helpmee`; `opsctl/listen/owner_items.py` `_raise_item` | The owner | The system: an item that waited when the board lost its PM |
+| What you raise, or the system for you, in the form its kind needs; a to-do when the job is done | `opsctl/owner_path.py` `raise_to_owner`, `helpmee`; `opsctl/listen/owner_items.py` `_raise_item` | The owner | The system: an item that waited when the board lost its PM |
 | Your own HELPMEE | `opsctl/pmcli.py` `_escalate` | The owner | No PM runs |
 | Your board's limit is reached | `opsctl/projectcli.py` `hold_to_limits` | The owner, once | The owner, once |
 | The system notice: you cannot run, or a problem came back | `opsctl/listen/board_pm.py` `_pm_helpmee`, `_pm_capped`, `_pm_is_down`, `_pm_start` | The owner, one notice per board | No PM runs |

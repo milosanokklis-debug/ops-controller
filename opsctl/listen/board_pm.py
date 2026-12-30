@@ -5,8 +5,8 @@ Events of the job loop (`_pm_first`: a question, a stalled or devops flag, used-
 QA Kevin's findings) hold today's path while the run waits or lasts; what the PM leaves goes on that path. Events of a
 board (`_pm_event`: a job that failed or died, an owner message, in a project every fault of project_manager.faults)
 wait in pm_q (saved) until their run ended. A run counts in tries as `pm:<event>`.
-Limits: PM_RUNS a board and UTC day (pm_runs, saved); at the cap the owner gets one HELPMEE that day, a project's events
-and owner messages wait for the next day, the rest of a standing board takes today's path. RETURNS runs on one problem (a
+Limits: PM_RUNS a board and UTC day (pm_runs, saved); at the cap the owner gets one HELPMEE that day and what only the PM takes
+waits for the next day, as every event of a project does; a question or flag of a standing board takes today's path. RETURNS runs on one problem (a
 job and kind; pm_tries, saved): the next return is one HELPMEE and no run, and the flag takes today's path.
 A run that crashed, could not start or was stopped after AUX_MAX is a day's run but no try on its problem: what only the PM
 takes stays queued, a question or flag takes today's path. BROKEN of them in a row on a board (pm_down, saved) are one
@@ -19,7 +19,7 @@ hub before v3.109 and standing_board_pm false keep today's path.
 """
 import os
 
-from opsctl import agents, limits, managed, rules, runs
+from opsctl import agents, limits, managed, owner_path, rules, runs
 from opsctl.hub import HubError, seconds
 from opsctl.listen.common import AUX_MAX, ENDED, MERGE_REFUSED, _active, _day, update_notice
 from opsctl.listen.fast_fix import FLAG
@@ -44,7 +44,7 @@ WHAT = {"question": "an open question", "stalled": "a stalled flag", "devops": "
 
 def _owners(helpmee):
     """The PM's own HELPMEE of a limit, or one about what only the owner decides."""
-    return helpmee.startswith((limits.PREFIX, PREFIX)) or rules.needs_owner(helpmee)
+    return owner_path.RAISED.search(helpmee) or rules.needs_owner(helpmee)
 
 
 def _owner_first(item):
@@ -63,9 +63,8 @@ class BoardPmMixin:
 
     def _has_pm(self, job):
         """Whether the job's board has a PM, from what is known here: no hub read."""
-        if job.get("project_id"):
-            return self.project_modes.get(job["project_id"], (0, None))[1] == "managed"
-        return bool(self.standing_board_pm and self.pm_routes and job.get("board_id"))
+        return owner_path.board_has_pm(job, self.project_modes.get(job.get("project_id"), (0, None))[1],
+                                       self.standing_board_pm and self.pm_routes)
 
     def _pm_first(self, jid, job, kind, ref, text, now):
         """True while the PM has the first try at `kind` (WHAT) of a job, False when today's path goes on, None on a
@@ -147,7 +146,7 @@ class BoardPmMixin:
                     del self.pm_q[key]
                 continue
             if self._pm_capped(job, now):
-                if not job.get("project_id") and kind != "message" and not key.startswith(ITEM):
+                if not job.get("project_id") and not self._only_pm(key, e):
                     del self.pm_q[key]
                 continue
             board = agents.board_id(job)

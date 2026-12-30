@@ -65,12 +65,12 @@ class PmDown:
 
         def broken(job, role):
             raise OSError("disk full")
-        self.make = lambda make=self.make, **kw: self.with_prepare(make(**kw), broken)
         self.L.prepare = broken
         self.three_wait()
         self.run_for(3 * 3600)
         self.one_notice("disk full")
         self.restart_listener()
+        self.L.prepare = broken
         self.run_for(3 * 3600)
         self.one_notice("disk full")
         self.assertEqual((self.pms(), len(owner_path.items(self.sd))), ([], 3))
@@ -78,11 +78,6 @@ class PmDown:
         self.run_for(3700)
         for text in WAITING:
             self.assertIn(text, self.said())
-
-    @staticmethod
-    def with_prepare(listener, prepare):
-        listener.prepare = prepare
-        return listener
 
     def test_a_pm_that_never_ends(self):
         self.three_wait()
@@ -100,6 +95,16 @@ class PmDown:
         self.run_for(60)
         for text in WAITING:
             self.assertIn(text, self.said())
+
+    def test_a_dead_job_waits_for_the_next_day_at_the_limit(self):
+        """The hub pushes no `Job dead` on a board with a PM, so nobody else tells of it."""
+        self.use_up()
+        self.closed(self.jid, "dead")
+        self.run_for(600)
+        self.assertEqual(self.pms(), [])
+        self.w.now += 86400
+        self.run_for(60)
+        self.assertEqual(self.kinds_of_pms(), ["dead"])
 
     def use_up(self):
         test_board_pm.Events.use_up(self)

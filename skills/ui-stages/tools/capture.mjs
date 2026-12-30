@@ -9,7 +9,7 @@
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { launch, newestChrome, sleep } from './lib/cdp.mjs';
+import { CallTimeout, launch, newestChrome, sleep } from './lib/cdp.mjs';
 import { Refused, hostPort, publicRoute, startGuard } from './lib/guard-proxy.mjs';
 import { robotsPermit } from './lib/robots.mjs';
 import { dismissBanner, measure, pageState, scrollOnce } from './lib/page.mjs';
@@ -97,7 +97,7 @@ async function captureViews(c, url, route, guard) {
   const seen = {};
   c.on(m => {
     if (m.method === 'Page.javascriptDialogOpening') {
-      c.send('Page.handleJavaScriptDialog', { accept: m.params.type === 'beforeunload' }).catch(e => { if (!DIALOG_GONE.includes(e.message)) throw e; });
+      c.send('Page.handleJavaScriptDialog', { accept: m.params.type === 'beforeunload' }).catch(e => { if (!DIALOG_GONE.includes(e.message) && !(e instanceof CallTimeout)) throw e; });
     }
     if (m.method === 'Page.loadEventFired') seen.onLoad?.();
     if (m.method === 'Network.responseReceived' && m.params.type === 'Document' && m.params.frameId === seen.frame) {
@@ -132,8 +132,8 @@ async function captureViews(c, url, route, guard) {
   return files;
 }
 
-// route, maxMs and maxBytes exist for the tests' fixture sites; the command line takes none of them.
-export async function capture(target, outDir, { route = publicRoute, maxMs = 90000, maxBytes = 60 * KB * KB } = {}) {
+// route, maxMs, maxBytes and callMs exist for the tests' fixture sites; the command line takes none of them.
+export async function capture(target, outDir, { route = publicRoute, maxMs = 90000, maxBytes = 60 * KB * KB, callMs } = {}) {
   const url = parseTarget(target);
   const { host, port } = hostPort(url);
   try { await route(host, port); } catch (e) {
@@ -150,6 +150,7 @@ export async function capture(target, outDir, { route = publicRoute, maxMs = 900
     c = await launch({
       chrome: newestChrome(),
       isolated: true,
+      callMs,
       flags: [`--proxy-server=http://127.0.0.1:${guard.port}`, '--proxy-bypass-list=<-loopback>', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
         '--disable-quic', '--webrtc-ip-handling-policy=disable_non_proxied_udp', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
         '--block-new-web-contents', '--deny-permission-prompts', '--disable-extensions', '--disable-background-networking', '--disable-component-update',
@@ -167,6 +168,7 @@ export async function capture(target, outDir, { route = publicRoute, maxMs = 900
     return { status: 'ok' };
   } catch (e) {
     if (e instanceof Stop) return { status: e.status, reason: e.message };
+    if (e instanceof CallTimeout) return { status: 'failed', reason: e.message };
     throw e;
   } finally {
     over = true;

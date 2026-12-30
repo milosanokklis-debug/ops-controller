@@ -1,21 +1,24 @@
 #!/usr/bin/env node
 // render.mjs: rasterise a local generator scene (HTML with canvas/SVG/WebGL you wrote) to PNG/JPEG/WebP: Tier 0.
 // Usage: node render.mjs <scene.html> <out.(png|jpg|webp)> [--size 1600x1000] [--wait 1200] [--quality 86]
-//        [--transparent] [--param k=v ...] [--supersample 2]
+//        [--transparent] [--param k=v ...] [--supersample 2] [--timeout <seconds>]
 // The scene may set window.__ready = false first and true when drawn; render waits for it (max 20 s).
-// Exit 0 done, 3 the scene made external requests, 2 usage (a remote scene is refused), 1 tool failure.
+// The whole run ends after --timeout seconds (default: 120 plus twice the planned waiting), a single browser call after 60.
+// Exit 0 done, 3 the scene made external requests, 2 usage (a remote scene is refused), 1 tool failure (a time limit too).
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { resolve, dirname, extname } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { launch, sleep, isLocal, blockExternal } from './lib/cdp.mjs';
+import { launch, sleep, timeLimit, isLocal, blockExternal } from './lib/cdp.mjs';
 const args = process.argv.slice(2);
-if (args.length < 2) { console.error('usage: render.mjs <scene.html> <out.png|jpg|webp> [--size 1600x1000] [--wait 1200] [--quality 86] [--transparent]'); process.exit(2); }
+if (args.length < 2) { console.error('usage: render.mjs <scene.html> <out.png|jpg|webp> [--size 1600x1000] [--wait 1200] [--quality 86] [--transparent] [--timeout <seconds>]'); process.exit(2); }
 if (!isLocal(args[0])) { console.error(`REFUSED: ${args[0]} is not a local scene`); process.exit(2); }
 const opt = (n, d) => { const i = args.indexOf('--' + n); return i > -1 ? args[i + 1] : d; };
 const [w, h] = opt('size', '1600x1000').split('x').map(Number);
 const out = resolve(args[1]); const ext = extname(out).slice(1).toLowerCase();
 const format = ext === 'jpg' ? 'jpeg' : ext; if (!['png', 'jpeg', 'webp'].includes(format)) { console.error('output must be .png, .jpg or .webp'); process.exit(2); }
 const scene = /^(https?|file):/.test(args[0]) ? args[0] : pathToFileURL(resolve(args[0])).href;
+// planned waiting: --wait and up to 20 s for window.__ready. process.exit kills Chrome (launch's exit hook).
+const limit = timeLimit(args, Number(opt('wait', 1200)) + 20000, over => { console.error(over); process.exit(1); });
 const c = await launch(); const external = [];
 try {
   await blockExternal(c, u => external.push(u));
@@ -36,3 +39,4 @@ try {
   console.log(`rendered ${out} ${w}x${h} ${(buf.length / 1024).toFixed(0)}kB`);
 } catch (e) { console.error(String(e)); process.exitCode = 1; }
 await c.close();
+clearTimeout(limit);

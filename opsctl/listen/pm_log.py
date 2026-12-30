@@ -21,7 +21,7 @@ NOT_A_JOB = ("message", "proposal", "stuck", "review", "verify", "fast-fix")  # 
 
 def fact(key, kind, line, about):
     """What the log says about an event: without its text, which may hold anything."""
-    line = " ".join(line.split()).encode("utf-16-le")[:2 * LINE].decode("utf-16-le", "ignore")  # the hub counts UTF-16 units
+    line = " ".join(line.split()).encode("utf-16-le", "surrogatepass")[:2 * LINE].decode("utf-16-le", "ignore")  # the hub counts UTF-16 units
     return {"event": key[:200], "kind": kind, "line": line,
             "job_id": None if kind in NOT_A_JOB else str(about)}
 

@@ -9,6 +9,7 @@ import copy
 import itertools
 import re
 import time
+from datetime import datetime
 
 from opsctl import agents
 from opsctl.hub import HubError, LeaseLost
@@ -17,12 +18,47 @@ LEASE = 600
 KINDS = ("stalled", "question", "helpmee", "devops", "usage")
 
 
-def _pm_fact_ok(f):
-    """What the hub checks of an event in the PM log (ops-hub src/routes/pm-log.ts); it counts text in UTF-16 units."""
-    def text(v, most):
-        return isinstance(v, str) and 0 < len(v.encode("utf-16-le")) // 2 <= most
-    return text(f["event"], 200) and text(f["line"], 300) and re.fullmatch(r"[a-z][a-z-]{0,39}", f["kind"]) is not None \
-        and (f.get("job_id") is None or text(f["job_id"], 200))
+def _pm_report_ok(now, steps, state):
+    """What the hub checks of a PM log report (ops-hub src/routes/pm-log.ts); it counts text in UTF-16 units."""
+    def text(v, most, pattern=r"(?s).+"):
+        return isinstance(v, str) and len(v.encode("utf-16-le", "surrogatepass")) // 2 <= most and bool(re.fullmatch(pattern, v))
+
+    def seconds(v):
+        return datetime.fromisoformat(v).timestamp() if text(v, 40, r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z") else float("inf")
+
+    def past(v):
+        return seconds(v) <= now + 600
+
+    def count(v, least=0):
+        return type(v) is int and v >= least
+
+    def about(f):
+        return text(f["kind"], 40, "[a-z][a-z-]*") and text(f["line"], 300)
+
+    def event(f):
+        return about(f) and text(f["event"], 200) and (f["job_id"] is None or text(f["job_id"], 200))
+
+    def step_ok(s):
+        s = {"job_id": None, **s}
+        ends = {"queued": (), "started": (), "ended": ("done", "failed", "stopped", "unknown"),
+                "dropped": ("gone", "returned", "capped", "not_started")}.get(s.get("step"))
+        need = {"step", "event", "kind", "line", "at", "job_id"} | ({"outcome"} if ends else set())
+        may = {"run_key"} | ({"started_at"} if s.get("step") == "ended" else set())
+        return ends is not None and need <= set(s) <= need | may and event(s) and past(s["at"]) \
+            and (not ends or s["outcome"] in ends) and text(s.get("run_key", "-"), 100, "[A-Za-z0-9._:-]+") \
+            and seconds(s.get("started_at", s["at"])) <= seconds(s["at"])
+
+    def state_ok(s):
+        if set(s) != {"at", "running", "waiting", "runs", "runs_day", "limit", "hold"}:
+            return False
+        r, w = s["running"], s["waiting"]
+        return past(s["at"]) and count(s["runs"]) and count(s["limit"]) and s["hold"] in (None, "login", "usage", "blocked", "retry") \
+            and (s["runs_day"] is None or text(s["runs_day"], 10, r"\d{4}-\d\d-\d\d")) \
+            and (r is None or set(r) == {"event", "kind", "line", "job_id", "since"} and event(r) and past(r["since"])) \
+            and (w is None or set(w) == {"count", "kind", "line", "since"} and about(w) and count(w["count"], 1)
+                 and (w["since"] is None or past(w["since"])))
+
+    return len(steps) <= 20 and bool(steps or state) and all(map(step_ok, steps)) and (state is None or state_ok(state))
 
 
 def _err(status, code, detail=None):
@@ -1043,26 +1079,13 @@ class DeviceHub:
             _err(404, "not_found", "no such route")
         if bid in self.w.no_boards:
             _err(404, "not_found", "no such board")
-        outcomes = {"queued": (None,), "started": (None,), "ended": ("done", "failed", "stopped", "unknown"),
-                    "dropped": ("gone", "returned", "capped", "not_started")}
-        fact = {"event", "kind", "line", "job_id"}
-        if len(steps) > 20 or not (steps or state):
-            _err(422, "bad_body")
+        if not _pm_report_ok(self.w.now, steps, state):
+            _err(422, "bad_body", repr((steps, state)))
         for s in steps:
-            if not {"step", "event", "kind", "line", "at"} <= set(s) <= fact | {"step", "at", "run_key", "outcome", "started_at"} \
-                    or s.get("outcome") not in outcomes[s["step"]] or not _pm_fact_ok(s) \
-                    or not re.fullmatch(r"[A-Za-z0-9._:-]{1,100}", s.get("run_key", "-")) \
-                    or "started_at" in s and (s["step"] != "ended" or not isinstance(s["started_at"], str) or s["started_at"] > s["at"]):
-                _err(422, "bad_body", repr(s))
             same = (bid, s["event"], s["step"], s.get("run_key") or s["at"])
             if same not in [(b, x["event"], x["step"], x.get("run_key") or x["at"]) for b, x in self.w.pm_steps]:
                 self.w.pm_steps.append((bid, copy.deepcopy(s)))
         if state:
-            if set(state) != {"at", "running", "waiting", "runs", "runs_day", "limit", "hold"} \
-                    or set(state["running"] or fact | {"since"}) != fact | {"since"} \
-                    or state["running"] and not _pm_fact_ok(state["running"]) \
-                    or set(state["waiting"] or ("count", "kind", "line", "since")) != {"count", "kind", "line", "since"}:
-                _err(422, "bad_body", repr(state))
             self.w.pm_states[bid] = copy.deepcopy(state)
 
     # ---- v3.113 the board's chat and what its PM remembers

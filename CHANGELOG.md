@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- A screenshot, render or capture run always ends by itself. A page that keeps the browser busy used to hang it for days.
+  Every browser call now has 60 s. `shoot.mjs` and `render.mjs` also end after 120 s plus twice their planned waiting
+  (`--timeout <seconds>` changes it). At a limit the tool fails and closes its Chrome (job fc49e3f2).
 - A run reports only its own cost. A run without a result line reports none (it was 0), and a resumed session whose first
   result has only the session's total reports none instead of counting the earlier runs again. The listener and the
   consoles keep over a restart whether a run was resumed. The cost in the evidence of a slow or repeating job is the hub's

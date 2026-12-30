@@ -30,6 +30,14 @@ const REAPER = `read -r line; [ "$line" = done ] && exit 0
 kill -9 "-$1" 2>/dev/null
 for _ in 1 2 3 4 5 6 7 8 9 10; do rm -rf "$2" && break; sleep 0.2; done`;
 
+// The whole run's limit: --timeout <seconds>, else 120 s plus twice the run's planned waiting. Start it before launch().
+export function timeLimit(args, plannedMs, onLimit) {
+  const i = args.indexOf('--timeout');
+  const ms = i < 0 ? 120000 + 2 * (plannedMs || 0) : Number(args[i + 1]) * 1000;
+  if (!(ms > 0)) { console.error('usage: --timeout <seconds> takes a positive number'); process.exit(2); }
+  return setTimeout(() => onLimit(`over the time limit of ${ms / 1000} s`), Math.min(ms, 2 ** 31 - 1));
+}
+
 const WEBGL = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 
 // A page that keeps its renderer busy never lets Chrome answer: every call has a limit.

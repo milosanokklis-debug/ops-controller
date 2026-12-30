@@ -278,7 +278,7 @@ def _refuse_owners_item(a, item):
     text = item["text"]
     why = (item["kind"] if item["kind"] in owner_path.OWNER_ONLY else "it ends a job as not achieved" if text.startswith(NOT_ACHIEVED)
            else "art direction" if direction.reserved(text)
-           else rules.needs_owner(text) or limits.above(a.p, "answer", texts=[text, a.args.text]))
+           else rules.needs_owner(text) or rules.needs_login(text) or limits.above(a.p, "answer", texts=[text, a.args.text]))
     if why:
         raise Refused("only the owner decides this (%s): opsctl pm escalate --job %s --question %s" % (why, a.job["id"], a.args.question))
 

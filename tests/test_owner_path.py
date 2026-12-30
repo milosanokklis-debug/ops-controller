@@ -261,6 +261,42 @@ class JobCommands(Commands):
             for q in self.w.open_questions(self.jid):
                 q["answer"] = "x"
 
+    def test_what_the_owner_has_already_is_not_handed_over_again(self):
+        self.building()
+        env = {"OPSCTL_JOB_ID": self.jid, "OPSCTL_STATE_DIR": self.sd, "OPSCTL_ROLE": "devops",
+               "OPSCTL_SETTINGS": os.path.join(self.sd, "settings.json")}
+        holder = browser_session.Holder.__new__(browser_session.Holder)
+        holder.hub, holder.jid, holder.env = self.hub, self.jid, env
+
+        def browser(text=browser_gate.SIGN_IN + ": a sign-in page"):
+            with self.assertRaises(browser_session.Asked):
+                holder._ask(text)
+
+        def image():
+            with mock.patch.object(imagegen, "mcp_list", lambda env=None: (0, "")):
+                self.assertEqual(self.run_("builder", "imagegen")[0], 3)
+        for ask, again in ((image, image), (browser, browser), (browser, lambda: browser(browser_gate.SIGN_IN + ": another page"))):
+            with self.subTest(ask=ask):
+                ask()
+                (q,) = self.w.open_questions(self.jid)
+                self.hub.raise_question(q["id"], "please sign in")
+                again()
+                self.assertEqual([x["id"] for x in self.w.open_questions(self.jid)], [q["id"]])
+                self.assertEqual(owner_path.items(self.sd), {})
+                q = next(x for x in self.w.questions if x["id"] == q["id"])
+                q["answer"] = "done"
+                self.w._clear_flag(self.jid, "helpmee", "person:owner")
+
+    def test_what_the_owner_has_as_a_helpmee_is_not_handed_over_again(self):
+        self.w.jobs[self.jid]["state"] = "awaiting_approval"
+        ask = ("devops", "flag", "set", "--kind", "helpmee", "--reason", "the disk is full")
+        self.run_(*ask)
+        ((name, item),) = owner_path.items(self.sd).items()
+        owner_path.raise_to_owner(self.hub, item, "buy a disk")
+        owner_path.drop(self.sd, name)
+        self.run_(*ask)
+        self.assertEqual(self.to_pm(), [])
+
     def test_steven_answers_nothing_that_waits_for_the_pm(self):
         self.building()
         for kind in owner_path.OWNER_ONLY + ("imagegen", "helpmee", "question"):

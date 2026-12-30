@@ -95,6 +95,18 @@ RULES = (
 _COMPILED = tuple((why, re.compile(rx, re.I)) for why, rx in RULES)
 
 
+_IN = r"(?:log(?:ged|ging)?|sign(?:ed|ing)?)[ -]?in\b"
+_LOGIN = re.compile(r"\b(?:no|not|needs?|needed|requires?|missing|expired|without|lost)\b[^.?!\n]{0,40}\b" + _IN
+                    + r"|\b" + _IN + r"[^.?!\n]{0,40}\b(?:needed|required|expired|missing|is gone)\b"
+                    r"|\b(?:log|sign)[ -]in (?:to|at|on|again)\b", re.I)
+
+
+def needs_login(text):
+    """Somebody has to sign in somewhere. For what an agent handed the PM as the owner's; a Builder's question may be about the
+    login of the app it builds, so this is no RULE."""
+    return "a login" if _LOGIN.search(text or "") else None
+
+
 def matching(text):
     """Every rule a text falls under, in the order of RULES."""
     return [why for why, rx in _COMPILED if rx.search(text or "")]

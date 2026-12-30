@@ -1014,6 +1014,15 @@ class OwnerItems(PmCase):
                 self.refused(*self.answer(ref, "yes, approved"), board=STANDING)
         self.assertEqual(len(owner_path.items(self.state)), 3)
 
+    def test_a_login_in_plain_words_is_the_owners_too(self):
+        for text in ("HELPMEE: no Stripe login on this PC", "Please log in to npm on the PC", "the GitHub sign-in has expired",
+                     "The shop needs a sign-in", "we are not logged in at Vercel", "sign in again on the site"):
+            for ref in (self.waiting("helpmee", text), self.waiting("question", text), self.kept("owner-step", text, {})):
+                with self.subTest(text=text, ref=ref):
+                    self.assertIn("login", self.refused(*self.answer(ref), board=STANDING))
+        for text in ("the login test is slow", "which colour has the sign-in button?"):
+            self.done(*self.answer(self.waiting("helpmee", text)), board=STANDING)
+
     def test_the_pm_settles_what_is_not_the_owners(self):
         qid, name = self.waiting("helpmee", "which parser do we take?"), self.kept("helpmee", "the test host is slow")
         self.done(*self.answer(qid), board=STANDING)

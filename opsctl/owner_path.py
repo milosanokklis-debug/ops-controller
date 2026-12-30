@@ -78,14 +78,21 @@ def has_pm(hub, job, env):
     return board_has_pm(job, mode, standing)
 
 
+def _asked(job, text):
+    """The PM or the owner has this already: a question still open, or a HELPMEE. What was raised has the PM's note after it."""
+    return any(q.get("answer") is None and (owner_text(q) + "\n\nPM").startswith(text + "\n\nPM") for q in job.get("questions") or []) \
+        or any(f.get("kind") == "helpmee" and not f.get("cleared_at") and RAISED.search(str(f.get("reason"))) and text in f["reason"]
+               for f in job.get("flags") or [])
+
+
 def hand_over(hub, job, kind, text, env, args=None, waits=True):
     """True when the PM got the item, False when the caller asks the owner as before: no PM, or a hub before v3.122.
     waits: as a question the agent waits for. args: what the owner's button or to-do needs."""
     if not job or asks_owner_himself(job) or not has_pm(hub, job, env):
         return False
+    if _asked(job, text):
+        return True
     if waits:
-        if any(q.get("answer") is None and (marked(q) or ("",))[0] == kind and owner_text(q) == text for q in job.get("questions") or []):
-            return True
         try:
             if hub.ask(job["id"], mark(kind, text), audience="steven") is not False:
                 return True

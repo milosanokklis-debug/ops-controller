@@ -706,7 +706,11 @@ class Holder:
     def _ask(self, text):
         kind = "confirm" if text.startswith(browser_gate.CONFIRM) else "sign-in"
         try:
-            handed = owner_path.hand_over(self.hub, self.hub.job(self.jid), kind, text, self.env)
+            job = self.hub.job(self.jid)
+            open_now = browser_gate.waiting(job or {})
+            if open_now and open_now["open"] and open_now["question"]:  # one at a time
+                text = owner_path.owner_text(open_now["question"])
+            handed = owner_path.hand_over(self.hub, job, kind, text, self.env)
         except HubError as e:
             raise proof.Refused("the owner is needed but could not be asked: %s" % e)
         if handed:

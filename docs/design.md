@@ -357,7 +357,7 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
   without room becomes a `queued` slot: lease renewed, nothing launched, started once its repos have
   room, its branch is free, a slot is open and usage is ok. A restart or resume of a slot waits for room on its
   repos too. Qualifiers have their own limit (2).
-- Waiting jobs go in the hub's queue order (`queue_key` in `opsctl/listen/common.py`): `queue_priority` (v3.120), then
+- Waiting jobs go in the hub's queue order (`queue_key` in `opsctl/listen/common.py`): `queue_priority` (v3.121), then
   `queue_restarted`, then `created_at`, read from the last job list. A held job is `building` on the hub, so this PC raises it
   itself: one level per 24 hours since `queued_at` (`RISE_AFTER`), at most to 1. A hub that sends no level: its `priority`
   (v3.103: 0 most urgent to 3; missing or invalid: 2), then the time they waited, and nothing rises. A change on the hub

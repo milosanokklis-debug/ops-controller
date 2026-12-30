@@ -140,7 +140,7 @@ RISE_AFTER = 24 * 3600
 
 
 def queue_key(job, held=0):
-    """Where a job goes in line, smallest first: the hub's queue level (v3.120), restarted jobs, the oldest, the id.
+    """Where a job goes in line, smallest first: the hub's queue level (v3.121), restarted jobs, the oldest, the id.
     held: the seconds it waits on this device; each full day raises it a level, at most to 1. A hub that sends no
     level leaves the order to the priority, and ties to the caller."""
     job = job or {}

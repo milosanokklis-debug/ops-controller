@@ -230,7 +230,8 @@ class AuxMixin:
                 if alive:
                     h.kill()
                 # _relaunch replaces the slot, so this run's final row goes now (v3.18)
-                self._run_row(s.get("role"), jid, s.get("log"), s.get("started_at"), now, alive, s.get("agent"))
+                self._run_row(s.get("role"), jid, s.get("log"), s.get("started_at"), now, alive, s.get("agent"),
+                              s.get("resumed", False))
             os.remove(p)
             text = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]|[\x00-\x08\x0b-\x1f\x7f]", "", str(rq.get("note") or ""))
             if rq.get("kind") == "ci-handback":  # check output keeps its lines

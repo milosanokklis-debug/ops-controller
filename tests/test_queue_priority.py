@@ -337,7 +337,7 @@ DAY = 24 * 3600
 
 
 class QueueLevelTest(PriorityCase):
-    """A hub of v3.120 sends the queue level (`queue_priority`), the restarted mark and `created_at`."""
+    """A hub of v3.121 sends the queue level (`queue_priority`), the restarted mark and `created_at`."""
 
     def fields(self, priority, level=None, restarted=0, day=1):
         return {"priority": priority, "queue_priority": priority if level is None else level,

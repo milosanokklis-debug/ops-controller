@@ -32,8 +32,13 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do rm -rf "$2" && break; sleep 0.2; done`;
 
 const WEBGL = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 
+// A page that keeps its renderer busy never lets Chrome answer: every call has a limit.
+export class CallTimeout extends Error {
+  constructor(method, ms) { super(`no reply to ${method} within ${ms / 1000} s`); }
+}
+
 // isolated: for public pages, nothing of this user's environment and a home inside the throwaway profile.
-export async function launch({ chrome = findChrome(), flags = WEBGL, isolated = false } = {}) {
+export async function launch({ chrome = findChrome(), flags = WEBGL, isolated = false, callMs = 60000 } = {}) {
   // port 0: Chromium picks a free port and writes it to DevToolsActivePort, so parallel runs never share a browser
   const profile = mkdtempSync(join(tmpdir(), 'uiforge-'));
   const env = isolated ? { PATH: '/usr/bin:/bin', HOME: profile, TMPDIR: tmpdir(), LANG: 'en_US.UTF-8' } : process.env;
@@ -68,13 +73,18 @@ export async function launch({ chrome = findChrome(), flags = WEBGL, isolated = 
   if (!wsUrl) { release(); drop(); throw new Error('Chromium did not start'); }
   const ws = new WebSocket(wsUrl);
   await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
-  let id = 0; const pending = new Map(); const listeners = [];
+  let id = 0, closed = false; const pending = new Map(); const listeners = [];
   ws.onmessage = ev => {
     const m = JSON.parse(ev.data);
-    if (m.id && pending.has(m.id)) { const p = pending.get(m.id); pending.delete(m.id); m.error ? p.rej(new Error(m.error.message)) : p.res(m.result); return; }
+    if (m.id && pending.has(m.id)) { const p = pending.get(m.id); pending.delete(m.id); clearTimeout(p.timer); m.error ? p.rej(new Error(m.error.message)) : p.res(m.result); return; }
     for (const l of listeners) l(m);
   };
-  const send = (method, params = {}) => new Promise((res, rej) => { const i = ++id; pending.set(i, { res, rej }); ws.send(JSON.stringify({ id: i, method, params })); });
+  const send = (method, params = {}) => new Promise((res, rej) => {
+    if (closed) return;  // never settles; a timer here would keep the process alive
+    const i = ++id;
+    const timer = setTimeout(() => { pending.delete(i); rej(new CallTimeout(method, callMs)); }, callMs);
+    pending.set(i, { res, rej, timer }); ws.send(JSON.stringify({ id: i, method, params }));
+  });
   const evaluate = async expression => {
     const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
@@ -82,6 +92,8 @@ export async function launch({ chrome = findChrome(), flags = WEBGL, isolated = 
   };
   const exited = new Promise(r => proc.once('exit', r));
   const close = async () => {
+    closed = true;
+    for (const p of pending.values()) clearTimeout(p.timer);
     ws.close();
     kill('SIGTERM');
     await Promise.race([exited, sleep(5000)]);
@@ -99,8 +111,10 @@ export async function blockExternal(c, onBlocked) {
   c.on(m => {
     if (m.method !== 'Fetch.requestPaused') return;
     const { requestId, request } = m.params;
-    if (isExternal(request.url)) { onBlocked(request.url); c.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }); }
-    else c.send('Fetch.continueRequest', { requestId });
+    // nobody awaits these: a late reply must not crash the tool, the run's own next call reports the hung page
+    const late = e => { if (!(e instanceof CallTimeout)) throw e; };
+    if (isExternal(request.url)) { onBlocked(request.url); c.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }).catch(late); }
+    else c.send('Fetch.continueRequest', { requestId }).catch(late);
   });
   await c.send('Fetch.enable', { patterns: [{ urlPattern: 'http*' }] });
 }

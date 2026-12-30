@@ -58,6 +58,20 @@ class CountTest(Base):
     def test_resumed_session_counts_only_its_own_work(self):
         self.assertEqual(self.rep(self.log(res(1, 1, 1, 1, 0.60, 0.05)))["cost_usd"], 0.05)
 
+    def test_a_resumed_run_with_only_a_session_total_reports_no_cost(self):
+        p = self.log(res(1, 1, 1, 1, 0.60))
+        b = self.rep(p, resumed=True)
+        self.assertNotIn("cost_usd", b)
+        self.assertEqual((b["input_tokens"], b["outcome"], b["model"]), (1, "done", "claude-opus-4-8"))
+        self.assertEqual(self.rep(p)["cost_usd"], 0.60)
+
+    def test_a_resumed_run_that_starts_with_its_own_cost_counts_later_totals_from_there(self):
+        p = self.log(res(1, 1, 0, 0, 0.60, 0.05), res(1, 1, 0, 0, 0.70))
+        self.assertEqual(self.rep(p, resumed=True)["cost_usd"], 0.15)
+
+    def test_a_resumed_run_whose_first_result_has_only_the_total_reports_no_cost(self):
+        self.assertNotIn("cost_usd", self.rep(self.log(res(1, 1, 0, 0, 0.60), res(1, 1, 0, 0, 0.70, 0.10)), resumed=True))
+
     def test_cut_tail_is_ignored(self):
         b = self.rep(self.log(res(10, 1, 0, 0, 0.1, 0.1), tail=res(5, 5, 5, 5, 9, 9)[:40]))
         self.assertEqual((b["input_tokens"], b["cost_usd"]), (10, 0.1))
@@ -65,7 +79,7 @@ class CountTest(Base):
     def test_no_result_line(self):
         p = self.log()
         b = self.rep(p)
-        self.assertEqual((b["outcome"], b["input_tokens"], b["cost_usd"], "model" in b), ("unknown", 0, 0, False))
+        self.assertEqual((b["outcome"], b["input_tokens"], "cost_usd" in b, "model" in b), ("unknown", 0, False, False))
         self.assertEqual(self.rep(p, killed=True)["outcome"], "killed")
         self.assertEqual(runs.run_report("builder", "j1", p + ".gone", 1, 2)["outcome"], "unknown")
 

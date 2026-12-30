@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- A run reports only its own cost. A run without a result line reports none (it was 0), and a resumed session whose first
+  result has only the session's total reports none instead of counting the earlier runs again. The listener and the
+  consoles keep over a restart whether a run was resumed. The cost in the evidence of a slow or repeating job is the hub's
+  number, unrounded, and names the runs without a cost (hub v3.120; an older hub sends no count) (job 538b9154).
 - Every AI-managed project starts in PLAN drive. There a Job-planner's `Does not fit:` and `More jobs:` questions now reach
   the project's PM first. It can answer, move or cancel the job, or start a new one, which then waits for the owner's
   approval. What the PM leaves stays the owner's, and so does every other question of a PLAN job. Until now these

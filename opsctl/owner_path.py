@@ -5,6 +5,7 @@ is the mark `FOR THE PM (<kind>)`, then the original text (ops-hub contract v3.1
 a HELPMEE flag, a button or a to-do, and what the hub takes no question for, stays on this device, one file each in
 $OPSCTL_STATE_DIR/pm-items, until the PM settled or raised it; all but a to-do hold the job as a HELPMEE does (holds).
 """
+import contextlib
 import hashlib
 import json
 import os
@@ -125,14 +126,15 @@ def items(state_dir):
     d, found = os.path.join(state_dir, ITEMS), {}
     for name in os.listdir(d) if os.path.isdir(d) else ():
         if name.endswith(".json"):
-            with open(os.path.join(d, name)) as f:
+            with contextlib.suppress(FileNotFoundError), open(os.path.join(d, name)) as f:  # the PM's command dropped it
                 found[name[:-len(".json")]] = json.load(f)
     return dict(sorted(found.items(), key=lambda i: i[1]["at"]))
 
 
 def drop(state_dir, name):
     """The kept item is settled, or the owner has it."""
-    os.remove(os.path.join(state_dir, ITEMS, name + ".json"))
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(os.path.join(state_dir, ITEMS, name + ".json"))
 
 
 def holds(state_dir):

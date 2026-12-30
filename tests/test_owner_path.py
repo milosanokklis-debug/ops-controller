@@ -5,6 +5,7 @@ import glob
 import json
 import os
 import re
+import tempfile
 import unittest
 from unittest import mock
 
@@ -87,6 +88,21 @@ class TheList(unittest.TestCase):
         text = "\n".join(" | ".join(r) for r in table())
         for way in ("auto-retry", "branch repair", "sign-in", "Approval", "proposal", "Job dead", "PC offline", "summary"):
             self.assertIn(way.lower(), text.lower())
+
+
+class Kept(unittest.TestCase):
+    """The PM's command settles an item while the listener reads the folder."""
+
+    def test_an_item_settled_meanwhile_is_no_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            for text in ("one", "two"):
+                owner_path.keep(d, {"id": "j"}, "helpmee", text)
+            gone = next(iter(owner_path.items(d)))
+            names = os.listdir(os.path.join(d, owner_path.ITEMS))
+            owner_path.drop(d, gone)
+            with mock.patch.object(owner_path.os, "listdir", return_value=names):
+                self.assertEqual(len(owner_path.items(d)), 1)
+            owner_path.drop(d, gone)
 
 
 class Texts(unittest.TestCase):

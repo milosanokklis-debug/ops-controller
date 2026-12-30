@@ -85,12 +85,10 @@ AI-managed project only for a risky PR, on every lane (`done` says why). Ask wit
 ## Questions
 
 - A Builder asks with `opsctl job ask` and ends its turn. The PM or BigBossSteven answers. A question that asks to spend money,
-  publish or message, act on a secret or account, delete data or change the goal goes to the owner as a HELPMEE, a
-  question only the owner answers.
+  publish or message, act on a secret or account, delete data or change the goal is a HELPMEE: only the
+  owner answers it, and on a board with a PM only the PM raises it to the owner.
 - A Qualifier's question goes to the owner (`needs_answers`). For AUTO jobs BigBossSteven tries first; for PLAN jobs the
   owner answers in the chat, but an AI-managed project's PM first gets a Job-planner's `Does not fit:` and `More jobs:`.
-- On a board with a PM, what is the owner's goes to the PM first: the PM raises it to the owner, no other agent does
-  (`opsctl docs pm`).
 - A Qualifier asks for a new repo with `opsctl job new-repo ask`: only the owner approves it, BigBossSteven leaves
   it. After the owner approves, `new-repo create` makes it private. Never on the hub lane.
 - A Builder or Devops makes a new empty repo the task asks for with `opsctl job repo-create`: no approval step,

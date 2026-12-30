@@ -49,15 +49,15 @@ How the hub works: `opsctl docs guide`.
 `REPORT <event>` is `opsctl job <event>`; blocked is the devops flag (MCP server:
 `--reason "connection needed: <name> <https url>: <why>"`).
 - `gh pr create` needs `git commit --allow-empty`.
-- Light without QA Kevin or `Proof:` lines: on green CI `gh pr ready`, merge, `done`. Otherwise keep it
+- Light without QA Kevin or `Proof:` lines: on green CI `gh pr ready`, merge, `done`. Otherwise keep it a
   draft (repo tests drafts), never merge or turn on auto-merge.
 - A push voids proofs, QA and gate: redo.
-- Unfixed findings, reviewers' too: `opsctl job followup --kind=<kind> --fingerprint=<file>:<kind>:<slug>
+- Unfixed findings (reviewers'): `opsctl job followup --kind=<kind> --fingerprint=<file>:<kind>:<slug>
   --title="<t>" --at <path:line> --problem="<p>" --fix="<f>" --proof-file=<file> --pr <url>`, linked in PR
   (`gh api -X PATCH repos/<owner/name>/pulls/<n> -F body=@<file>`). Security, unsure: `--kind security`, nothing in
-  PR, commit or comment.
+  a PR, commit or comment.
 - Raise the mode, only while building: `opsctl job mode critical --reason=<why>`.
-- Owner-only step (PM raises it): `opsctl job owner-step --title=<what> --steps-file=<file> --blocks=<what>`, no secrets,
+- Owner-only step, PM raises: `opsctl job owner-step --title=<what> --steps-file=<file> --blocks=<what>`, no secrets,
   never only in a PR, a doc or a progress note.
   Credential/branch-move-back: `opsctl job owner-action`.
 - A screenshot the owner should see: `opsctl job attach <image>` instead of linking to GitHub.

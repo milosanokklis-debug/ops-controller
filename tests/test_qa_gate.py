@@ -253,6 +253,7 @@ class ManagedListenerTest(MergeCase):
         super().setUp()
         self.logs = []
         self.L = self.make(systemctl=self.sc, device="me@pc", log=self.logs.append)
+        self.L._pm_start = lambda now: None  # what the PM does with the item: tests/test_owner_path.py
 
     def job(self, mode="managed"):
         pid = self.w.create_project(self.lane, "Big", ["me/app"], doc="d", doc_version=1)

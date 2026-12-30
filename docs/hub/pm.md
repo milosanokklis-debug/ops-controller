@@ -146,7 +146,8 @@ It does not cover an agent that calls the hub API itself with the device's key: 
 on the same device.
 
 Boards without a PM keep the older way: classic projects, workspaces, jobs of the old flow or on no board, a standing board
-where `standing_board_pm` is off, and any board with a hub before v3.109. With a hub before v3.122, a Qualifier's question
+where `standing_board_pm` is off, and any board with a hub before v3.109. The setting has to be the same on all devices of a lane: one where it is off raises
+what waits by itself. With a hub before v3.122, a Qualifier's question
 and the hub's own messages still go straight to the owner. Before Start project the planner talks to the owner himself, and so
 does the Job-planner of a PLAN job. The owner's answers and orders on a job reach it as always.
 

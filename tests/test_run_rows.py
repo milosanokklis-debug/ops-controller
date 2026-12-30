@@ -132,6 +132,59 @@ class ListenerRowsTest(Rows):
         self.assertTrue([m for m in logs if "refused" in m])
 
 
+class ResumedRunCostTest(Rows):
+    """A resumed session's total holds the cost of its earlier runs: its row never carries that total."""
+
+    def resumed(self, ticks=10 ** 6):
+        """A Builder that ended early and was resumed; its second log has only the session's total."""
+        jid = self.approved()
+        self.launcher.add(self.handle("50-1.json", 501, 3, 0, res(7, 1, 0, 0, 0.60)))
+        self.launcher.add(self.handle("50-2.json", 502, ticks, 0, res(7, 1, 0, 0, 0.90)))
+        for _ in range(60):
+            self.run_for(5)
+            if len(self.launcher.launched) == 2:
+                break
+        self.assertIn("--resume", self.launcher.launched[1][0].argv)
+        return jid
+
+    def ends(self):
+        return [(r["run_key"], r.get("cost_usd")) for r in self.rows("builder") if "ended_at" in r]
+
+    def test_at_its_end(self):
+        self.resumed(ticks=3)
+        self.run_for(20)
+        self.assertEqual(self.ends()[:2], [("50-1", 0.60), ("50-2", None)])
+
+    def test_when_it_ended_while_the_listener_was_down(self):
+        self.resumed()
+        self.run_for(5, L=self.make())
+        self.assertEqual(self.ends(), [("50-1", 0.60), ("50-2", None)])
+
+    def test_when_it_ends_after_a_listener_restart(self):
+        self.resumed()
+        self.alive[502] = True
+        L2 = self.make()
+        self.run_for(5, L=L2)
+        self.alive[502] = False
+        self.run_for(5, L=L2)
+        self.assertEqual(self.ends(), [("50-1", 0.60), ("50-2", None)])
+
+    def test_when_its_slot_is_dropped(self):
+        jid = self.resumed()
+        self.L._drop(jid, "lease lost", T0 + 500)
+        self.assertEqual(self.ends(), [("50-1", 0.60), ("50-2", None)])
+
+    def test_when_it_is_restarted_by_a_request(self):
+        jid = self.resumed()
+        d = os.path.join(self.sd, "requests")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "%s.json" % jid), "w") as f:
+            json.dump({"job_id": jid, "note": "restart"}, f)
+        self.launcher.add(self.handle("50-3.json", 503))
+        self.run_for(60)
+        self.assertEqual(self.ends(), [("50-1", 0.60), ("50-2", None)])
+
+
 class WindowsTest(Case):
     def sent(self):
         return getattr(self.hub, "windows", [])
@@ -188,6 +241,39 @@ class ConsoleRowsTest(tc.Case):
         a, b = self.hub.runs
         self.assertEqual((b["run_key"], b["role"], b["input_tokens"], b["cost_usd"]), (a["run_key"], "console", 7, 0.5))
         self.assertIn("ended_at", b)
+
+    def resumed_turn(self):
+        self.hub.session_id = "S1"
+        self.transcripts.add("S1")
+        self.seed("S1")
+        self.start_owner_turn()
+        self.assertIn("--resume", self.argv())
+        self.proc().write(res(7, 1, 0, 0, 0.60))
+
+    def test_a_resumed_turn_never_reports_the_sessions_total_as_its_cost(self):
+        self.resumed_turn()
+        self.proc().exit(0)
+        self.run_for(5)
+        self.assertEqual([r.get("cost_usd") for r in self.hub.runs if "ended_at" in r], [None])
+
+    def test_a_resumed_turn_left_from_before_a_restart_neither(self):
+        self.resumed_turn()
+        self.run_for(1)
+        self.run_for(3, C=self.make())
+        self.assertEqual([r.get("cost_usd") for r in self.hub.runs if "ended_at" in r], [None])
+
+    def test_a_turn_continued_after_the_usage_limit_reports_the_first_part_only(self):
+        self.start_owner_turn()
+        self.proc().write({"type": "rate_limit_event",
+                           "rate_limit_info": {"status": "rejected", "resetsAt": self.now + 600}})
+        self.proc().write(res(7, 1, 0, 0, 0.60, is_error=True, result="You've hit your limit \u00b7 resets 3pm"))
+        self.proc().exit(1)
+        self.run_for(800)
+        self.assertIn("--resume", self.argv())
+        self.proc().write(res(7, 1, 0, 0, 0.90))
+        self.proc().exit(0)
+        self.run_for(5)
+        self.assertEqual([r.get("cost_usd") for r in self.hub.runs if "ended_at" in r], [0.60, None])
 
     def test_a_404_drops_the_row_and_the_turn_goes_on(self):
         self.hub.run_status = 404

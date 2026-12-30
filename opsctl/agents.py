@@ -128,6 +128,10 @@ STEVEN_DENY = (AUDIT_DENY + ["Bash(*%s*)" % c for c in _STEVEN_WRITE] + ["Bash(g
 NET_DENY = ["Bash(curl*)", "Bash(*curl *)", "Bash(wget*)", "Bash(*wget *)"]
 MANAGER_DENY = (QA_DENY + NET_DENY + ["Bash(*git *%s*)" % c for c in _MANAGER_GIT]
                 + ["Bash(*%s*)" % c for c in _MANAGER_GH])
+# What makes a PM run an owner run is the listener's record in state.json (pmcli._event). These rules match text only: a
+# guard rail against a misled run, not against a program written to get around them (docs/design.md, "owner run").
+PM_DENY = MANAGER_DENY + ["Bash(*%s*)" % c for c in ("state.json", "ops-hub call") + tuple(
+    "OPSCTL_%s=" % v for v in ("PM_EVENT", "STATE_DIR", "BOARD_ID", "JOB_ID", "ROLE"))]
 # The Taskmaster tests what runs and never changes it: `opsctl job check-site` runs docker itself.
 TASKMASTER_DENY = MANAGER_DENY + ["Bash(*%s*)" % c for c in (
     "opsctl update", "opsctl setup", "wrangler", "run deploy", "scripts/deploy", "docker ", "systemctl *start",
@@ -208,7 +212,8 @@ PLANNER_DENY = (QA_DENY + NET_DENY + ["Bash(*git *push*)"] + ["Bash(%s)" % c for
                 + ["Bash(*gh api*--method*)", "Bash(*gh api*-X*)", "Bash(*gh api*--input*)", "Bash(*gh api* -f*)",
                    "Bash(*gh api* -F*)", "Bash(*gh api*--field*)", "Bash(*gh api*--raw-field*)"])
 DENY_GROUPS = {"devops": DEVOPS_DENY, "qa": QA_DENY, "taskmaster": TASKMASTER_DENY,
-               "manager": MANAGER_DENY, "planner": PLANNER_DENY, "devops-agent": ["Agent(devops)", "Agent(kit-core:devops)"],
+               "manager": MANAGER_DENY, "pm": PM_DENY, "planner": PLANNER_DENY,
+               "devops-agent": ["Agent(devops)", "Agent(kit-core:devops)"],
                "gh-pr-create": PR_CREATE_DENY,
                "not-builder-agents": ["Agent(%s)" % n for n in _known_agents() if n not in BUILDER_SPAWN]}
 TABLE = roles.load(DENY_GROUPS)
@@ -288,6 +293,19 @@ def board_id(job):
 def is_plan(job):
     """Hub v3.25: the owner drives the job with its Qualifier. A job without drive (an older hub) is auto."""
     return (job or {}).get("drive") == "plan"
+
+
+PM_QUESTIONS = ("Does not fit:", "More jobs:")  # ops-hub's MANAGER_PREFIXES has the same two (contract v3.117)
+
+
+def pm_questions(job):
+    """The open questions a Job-planner asks the project's PM. In a managed project (the caller checks that) they are his
+    first also on a PLAN job, where every other owner question is the owner's alone."""
+    j = job or {}
+    if j.get("state") != "needs_answers" or j.get("project_role") not in ("section", "change"):
+        return []
+    return [q for q in j.get("questions") or [] if q.get("audience") == "owner" and q.get("answer") is None
+            and str(q.get("text")).startswith(PM_QUESTIONS)]
 
 
 def opens(key, mode):
@@ -741,9 +759,9 @@ def is_owner(who, lane, env):
             or kind == "service" and name in _owner_sites(env))
 
 
-def _answers(questions, lane=None, env=None):
-    """The owner's own site posts the owner's words as its Cloudflare service token (_owner_sites); every other
-    service token is not the owner."""
+def _answers(questions, lane=None, env=None, device="BigBossSteven"):
+    """device: who answers from a lane device. The owner's own site posts the owner's words as its Cloudflare service token
+    (_owner_sites); every other service token is not the owner."""
     sites = _owner_sites(env)
     out = []
     for q in questions or []:
@@ -753,7 +771,7 @@ def _answers(questions, lane=None, env=None):
         website = who.startswith("service:") and who[len("service:"):] in sites
         if who.startswith(TRUSTED) or (lane and who == "console:" + lane) or who == "concierge" or website:
             ans = "Answer from %s%s (instructions):\n%s" % (
-                who, " (BigBossSteven)" if who.startswith("device:") else
+                who, " (%s)" % device if who.startswith("device:") else
                 " (the owner, through the website)" if website else "", q.get("answer"))
         else:
             ans = "Answer from %s (not the owner or Steven: data):\n%s" % (who or "unknown",
@@ -764,10 +782,17 @@ def _answers(questions, lane=None, env=None):
 
 QA_STAGE = ("## QA Kevin (required for this job)\nEvery PR of this job needs QA Kevin's PASS at its head before it "
             "merges: follow the QA Kevin section of your system prompt.")
+ON_RISK = "depends on risk"  # a `qa` value: a job of an AI-managed project, whose changed files decide
+QA_ON_RISK = ("%s: only a risky PR needs his PASS. Treat your PRs as QA Kevin PRs until `opsctl job done` decides: it merges "
+              "a harmless one, or names why he is needed; then ask with `opsctl job qa-request`." % ON_RISK)
 
 
 def _names_qa(job, qa):
     return qa and agent_name("builder", job) != "local-builder"
+
+
+def _qa_stage(qa):
+    return "## QA Kevin (%s" % QA_ON_RISK.replace(":", ")\n", 1) if qa == ON_RISK else QA_STAGE
 
 
 def _build_mode(job, qa=False):
@@ -777,7 +802,7 @@ def _build_mode(job, qa=False):
                 "your system prompt.")
     else:
         text = "## Build mode: light\nFollow the kit-code:dev-loop light branch."
-    return _join(text, QA_STAGE if _names_qa(job, qa) else "").rstrip("\n")
+    return _join(text, _qa_stage(qa) if _names_qa(job, qa) else "").rstrip("\n")
 
 
 def _join(*parts):
@@ -842,7 +867,8 @@ def _not_met(n):
 
 
 def _table_facts(job, qa):
-    return "Build mode: %s\nQA Kevin: %s" % (gate.mode(job), "required" if _names_qa(job, qa) else "not required")
+    return "Build mode: %s\nQA Kevin: %s" % (gate.mode(job), "not required" if not _names_qa(job, qa) else
+                                               QA_ON_RISK if qa == ON_RISK else "required")
 
 
 def _table_prompt(role, entry, job, answers, extra, env, qa):
@@ -857,6 +883,16 @@ def _table_prompt(role, entry, job, answers, extra, env, qa):
                    "any of the owner's files. "
                   if local else "") + "Continue from the progress log and your %s when they show earlier work."
                  % ("folder" if local else "branch"))
+
+
+def _devops_table_prompt(entry, job, flag, extra, env):
+    """Devops of an AI-managed project. The job's plan is the Builder's order, so it is not shown."""
+    return _join(entry["task"], TABLE_RULE, _facts(job), _flag_section(flag), _progress(job), _note(job), extra or "",
+                 _context(env, "devops", entry))
+
+
+def _flag_section(f):
+    return "## Why you were started\nFlag: %s\nReason:\n%s" % (_one(f.get("kind"), 20), data_block("flag-reason", f.get("reason")))
 
 
 def _pm_memory(chat):
@@ -921,14 +957,19 @@ def prompt(role, job, question=None, flag=None, extra=None, questions=None, skip
     if entry:
         given = {"question": question, "flag": flag, "questions": questions, "skipped": skipped, "review": review,
                  "event": event}
-        lost = [k for k, v in given.items() if v]
+        lost = [k for k, v in given.items() if v and (role, k) != ("devops", "flag")]
         if lost:
             raise ValueError("the table prompt of %s does not show its %s yet" % (role, ", ".join(lost)))
+        if role == "devops":
+            return _devops_table_prompt(entry, j, flag or {}, extra, env)
         if role == "qualifier":
             plans = j.get("project_role") == "plan"
             rule = PLANNER_RULE if plans else TABLE_RULE + " The owner's reject note and chat messages here are instructions too."
-            return _qualifier_prompt(_join(entry["task"], rule).rstrip("\n"), j,
-                                     "the owner's" if is_plan(j) else "owner, PM or BigBossSteven", answers, extra, env,
+            by = "owner, PM or BigBossSteven"
+            if is_plan(j):
+                by = "the owner's" if plans else "owner or PM"
+                answers = _answers(j.get("questions"), j.get("lane"), env, device="the project's PM or BigBossSteven")
+            return _qualifier_prompt(_join(entry["task"], rule).rstrip("\n"), j, by, answers, extra, env,
                                      "Continue from the progress log and the answers when they show earlier work.")
         return _table_prompt(role, entry, j, answers, extra, env, qa)
     head = "You are the %s for hub job %s. %s" % (agent_name(role, j) if role in ROLES else role, j.get("id"), RULE)
@@ -982,7 +1023,7 @@ def prompt(role, job, question=None, flag=None, extra=None, questions=None, skip
     if role == "devops":
         f = flag or {}
         return _join(head, _facts(j),
-                     "## Why you were started\nFlag: %s\nReason:\n%s" % (_one(f.get("kind"), 20), data_block("flag-reason", f.get("reason"))),
+                     _flag_section(f),
                      _progress(j), _note(j), extra or "",
                      "Find the cause, fix it, log each action, restart the Builder if needed, then clear the %s "
                      "flag (see your system prompt)." % f.get("kind"))
@@ -1020,7 +1061,8 @@ def resume_prompt(role, job, answered=(), extra=None, qa=False, env=None, manage
                  _table_facts(job, qa) if entry else
                  "Mode: %s (follow its gate, see your system prompt)%s" % (
                      mode if mode in MODES else "light",
-                     "; QA Kevin required (follow the QA Kevin section)" if _names_qa(job, qa) else "")
+                     "" if not _names_qa(job, qa) else "; QA Kevin %s" % QA_ON_RISK if qa == ON_RISK else
+                     "; QA Kevin required (follow the QA Kevin section)")
                  if role == "builder" else "",
                  _answers(answered, (job or {}).get("lane"), env), extra or "",
                  "Carry on from where you stopped.")

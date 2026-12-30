@@ -22,6 +22,12 @@ STANDING = "general-work"
 WHY = "the doc says so"
 PR = "https://github.com/o/main/pull/7"
 READS = ("job", "get_project", "board", "board_chat")
+SAME = object()
+
+
+def record(event, board, job):
+    """What the listener saved about the PM run it started."""
+    return {"role": "pm", "pid": 4242, "session_id": "s", "key": "pm:" + event, "board": board, "job_id": job}
 
 
 class PmCase(unittest.TestCase):
@@ -51,17 +57,23 @@ class PmCase(unittest.TestCase):
                                  **{"board_id": board, "drive": "auto", "state": "building", **kw})
 
     def gh(self, argv):
+        if argv[0] == "api":
+            return 0, "[]"
         self.gh_calls.append(argv)
         return 0, json.dumps({"state": "OPEN", "mergedAt": None, "headRefOid": "abc", "statusCheckRollup": [
             {"__typename": "CheckRun", "name": "verify", "status": "COMPLETED", "conclusion": "FAILURE",
              "detailsUrl": "https://ci.test/1"}]})
 
-    def run_(self, *argv, board=None, job=None, role="pm", main=None, event="failed:x"):
+    def run_(self, *argv, board=None, job=None, role="pm", main=None, event="failed:x", started=SAME):
+        """started: the listener's record of the run, None without one; by default it agrees with the environment."""
         board = board or self.pid
         env = {"OPSCTL_ROLE": role, "OPSCTL_JOB_ID": job or (self.plan if board == self.pid else self.event),
                "OPSCTL_STATE_DIR": self.state, "OPSCTL_BOARD_ID": board, "OPSCTL_PM_EVENT": event}
         out = io.StringIO()
-        rc = (main or pmcli.main)(list(argv), env=env, hub=self.hub, out=out, gh=self.gh)
+        if started is SAME:
+            started = record(event, board, env["OPSCTL_JOB_ID"])
+        run = {} if main else {"run": lambda: started}
+        rc = (main or pmcli.main)(list(argv), env=env, hub=self.hub, out=out, gh=self.gh, **run)
         return rc, out.getvalue()
 
     def done(self, *argv, **kw):
@@ -663,6 +675,69 @@ class OwnerRunTest(PmCase):
             self.assertEqual((shown["chat"], shown["memory"], shown["results"]), (None, None, None))
 
 
+class RunIdentityTest(PmCase):
+    """The listener's record of the run decides whether it is an owner run; its environment alone never does."""
+
+    def setUp(self):
+        super().setUp()
+        self.p["limits"] = {"version": 4, "rules": {"priority": "ask", "new_job": "ask"}, "notes": []}
+
+    def six(self, board, jid, message):
+        """The commands that differ in an owner run, on a person's job and an owner's memory item."""
+        self.done("remember", "--kind", "decision", "--text", "Docs first", "--why", WHY, board=board, event=message)
+        item = str(self.w.board_memory[-1]["id"])
+        return [argv + ("--why", WHY) for argv in (
+            ("reply", "--text-file", self.file("Yes")), ("priority", "--job", jid, "--to", "0"),
+            ("new-job", "--title", "Fix the parser", "--prompt-file", self.file(FIX)), ("cancel", "--job", jid),
+            ("remember", "--kind", "open", "--text", "x", "--replaces", item), ("forget", "--id", item))]
+
+    def job_of(self, board):
+        return self.plan if board == self.pid else self.event
+
+    def test_an_event_run_that_names_an_earlier_owner_message_is_refused(self):
+        for board, jid in self.boards():
+            message = self.said(board)
+            for argv in self.six(board, jid, message):
+                with self.subTest(board=board, action=argv[0]):
+                    self.assertIn("the listener started", self.refused(
+                        *argv, board=board, event=message, started=record("failed:x", board, self.job_of(board))))
+            self.assertEqual(self.helpmees(), [])
+
+    def test_the_same_commands_work_when_the_record_is_that_message(self):
+        for board, jid in self.boards():
+            message = self.said(board)
+            for argv in self.six(board, jid, message):
+                with self.subTest(board=board, action=argv[0]):
+                    self.done(*argv, board=board, event=message, started=record(message, board, self.job_of(board)))
+
+    def test_a_run_cannot_take_the_board_or_the_job_of_another_run(self):
+        """The owner run of the standing board is live; this run belongs to the project."""
+        message, jid = self.said(STANDING), self.on_board()
+        mine = record("failed:x", self.pid, self.plan)
+        for started in (mine, dict(mine, key="pm:" + message), dict(mine, key="pm:" + message, board=STANDING),
+                        dict(mine, key="pm:" + message, job_id=self.event)):
+            for argv in self.six(STANDING, jid, message):
+                with self.subTest(started=started, action=argv[0]):
+                    self.refused(*argv, board=STANDING, event=message, started=started)
+
+    def test_without_a_record_a_message_is_refused_and_an_event_run_stays_one(self):
+        for board, jid in self.boards():
+            message = self.said(board)
+            for argv in self.six(board, jid, message):
+                with self.subTest(board=board, action=argv[0]):
+                    self.assertIn("the listener started", self.refused(*argv, board=board, event=message, started=None))
+            self.assertIn("only the owner cancels it",
+                          self.refused("cancel", "--job", jid, "--why", WHY, board=board, started=None))
+            self.done("remember", "--kind", "open", "--text", "CI is slow", "--why", WHY, board=board, started=None)
+            self.assertIsNone(self.w.board_memory[-1]["message_seq"])
+
+    def test_the_other_commands_do_not_look_for_the_record(self):
+        def main(argv, **kw):
+            return pmcli.main(argv, run=lambda: self.fail("looked up"), **kw)
+        self.done("note", "--why", WHY, event=self.said(self.pid), main=main)
+        self.done("show", event=self.said(self.pid), main=main)
+
+
 class MemoryTest(PmCase):
     def remember(self, text="Docs before search", kind="decision", *more, **kw):
         return self.done("remember", "--kind", kind, "--text", text, "--why", WHY, *more, **kw)
@@ -864,6 +939,46 @@ class HubCallsTest(unittest.TestCase):
         with mock.patch("sys.stdout", io.StringIO()) as out, mock.patch.dict(os.environ, {"OPSCTL_ROLE": "builder"}):
             self.assertEqual(cli.main(["pm", "show"]), 2)
         self.assertIn("opsctl pm: refused", out.getvalue())
+
+
+class FastFixLinkTest(PmCase):
+    """`fast-fix-link`: the PR of a normal job becomes the permanent PR of a fast fix (hub v3.115)."""
+
+    def setUp(self):
+        super().setUp()
+        job = self.in_project()
+        self.w.fast_fixes["f1"] = {"id": "f1", "project_id": self.pid, "job_id": job, "repo": "o/main", "state": "merged",
+                                   "fast_pr": "https://github.com/o/main/pull/3", "permanent_pr": None, "permanent_sha": None,
+                                   "undo_pr": None}
+        self.w.jobs[self.in_project()]["pr_url"] = PR
+
+    def link(self, pr=PR, fid="f1"):
+        return ("fast-fix-link", "--id", fid, "--pr", pr, "--why", WHY)
+
+    def test_the_pr_of_a_normal_job_is_linked_and_logged(self):
+        self.done(*self.link())
+        f = self.w.fast_fixes["f1"]
+        self.assertEqual((f["permanent_pr"], f["permanent_sha"], f["state"]), (PR, None, "merged"))
+        self.assertIn(WHY, self.log()[-1])
+        self.assertIn(PR, self.log()[-1])
+
+    def test_show_lists_the_records(self):
+        self.assertEqual([f["id"] for f in json.loads(self.done("show"))["fast_fixes"]], ["f1"])
+        self.w.fast_fix_routes = False
+        self.assertEqual(json.loads(self.done("show"))["fast_fixes"], [])
+
+    def test_a_pr_of_another_repo_or_of_no_job_is_refused(self):
+        other = "https://github.com/o/side/pull/7"
+        self.w.jobs[self.in_project()]["pr_url"] = other
+        self.assertIn("o/main", self.refused(*self.link(other)))
+        self.refused(*self.link("https://github.com/o/main/pull/8"))
+        self.refused(*self.link("https://github.com/o/main/pull/3"))
+
+    def test_an_unknown_fix_an_undone_one_and_a_standing_board_are_refused(self):
+        self.refused(*self.link(fid="f2"))
+        self.refused(*self.link(), board=STANDING)
+        self.w.fast_fixes["f1"]["undo_pr"] = "https://github.com/o/main/pull/9"
+        self.refused(*self.link())
 
 
 class EfficiencyTest(PmCase):

@@ -28,7 +28,11 @@ do not qualify it. Ask once, then end your turn:
 
 `opsctl job ask --text "More jobs: <each missing job: what and why, one line>. Should this one go on meanwhile? Default: <yes | no, it waits for ...>."`
 
-Without such a gap ask nothing and write "No further job needed" in the brief. The PM answers first, then BigBossSteven.
+Without such a gap ask nothing and write "No further job needed" in the brief.
+
+Who answers (`drive` in `opsctl job show`): In AUTO the PM answers first, then BigBossSteven. In PLAN drive, how every
+project starts, the PM answers these two first, then the owner; every other question is the owner's alone. Start the text
+with exactly `Does not fit:` or `More jobs:`, or it does not reach the PM.
 Use plain words: a question about spending money, deleting data or publishing goes to the owner, so write those words only
 when that is what you ask. An answer that says the job fits, or goes on, settles it: qualify.
 
@@ -66,7 +70,8 @@ fail. Opening the PR, merging and routine deploys are no steps. What only the me
 - `--tier`: `sonnet` for a small or well-specified job, `opus` for one across modules or with much design.
 - `--mode critical` is QA Kevin yes: security, permissions, secrets, money, data deletion, migrations, deploys, CI, hooks,
   locks, queues, a new or changed loop or hub query, a contract between repos, more than about 400 changed lines or one module,
-  or when unsure. Else `--mode light`, QA Kevin no.
+  or when unsure. Else `--mode light`: QA Kevin reviews its PR only when a changed path names sign-in, secrets, data, money
+  or CI, or the handoff has a line `Risky: yes (<why>)`. Write that line for a risk the paths will not show.
 - `--estimate S|M|L|XL`: against 3 to 5 similar jobs in `opsctl job history`: S the bottom quarter of the minutes, XL the top.
   `--estimate-reason` one line, `--estimate-basis <job id,...>`; fewer than 5 rows: `--estimate-low-confidence`.
 - Work lane only: every `--infra-*` flag (`opsctl job qualify --help`), each number with its basis, "None expected: <why>"

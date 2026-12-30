@@ -63,12 +63,16 @@ def signal(cause, job, numbers, rows, failure=""):
 def _compared(job, numbers, rows):
     """One line per number, against the similar jobs."""
     lines = []
-    for field, unit in [(field, unit) for field, _, unit in MEASURES.values()] + [("cost_usd", " USD")]:
+    unpriced = numbers.get("runs_without_cost") or 0
+    usd = " USD" + (", %d run%s without a cost" % (unpriced, "" if unpriced == 1 else "s") if unpriced else "")
+    for field, unit in [(field, unit) for field, _, unit in MEASURES.values()] + [("cost_usd", usd)]:
         values = _similar(job, rows, field)
         if numbers.get(field) is not None:
-            lines.append("%g%s; %s" % (numbers[field], unit, "%d similar jobs: median %g, upper quartile %g" % (
+            lines.append("%.10g%s; %s" % (numbers[field], unit, "%d similar jobs: median %g, upper quartile %g" % (
                 len(values), statistics.median(values), _upper(values))
                 if values else "too few similar jobs"))
+        elif field == "cost_usd" and unpriced:
+            lines.append("unknown" + usd)
     return "\n".join(lines)
 
 

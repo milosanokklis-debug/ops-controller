@@ -10,6 +10,7 @@ import itertools
 import re
 import time
 
+from opsctl import agents
 from opsctl.hub import HubError, LeaseLost
 
 LEASE = 600
@@ -56,6 +57,8 @@ class World:
         self.efficiency = None     # 404 or 422: what a hub before v3.114 answers to its routes and parameters
         self.chat_routes = True    # False: a hub before v3.25, the chat routes answer 404
         self.projects = {}         # v3.27 projects (sections and changes inside)
+        self.fast_fixes = {}       # v3.115 fast fix records, by id
+        self.fast_fix_routes = True  # False: a hub before v3.115, no `fast_fixes` on a project and 404 on the routes
         self.section_start = True  # False: a hub before v3.39, POST /projects/:id/sections/start answers 404
         self.finish_route = True   # False: a hub before v3.77, POST /projects/:id/finish answers 404
         self.settings = {}         # GET /settings
@@ -89,6 +92,7 @@ class World:
         self.board_entries = []    # v3.109 a board's log and the owner's messages
         self.board_chat = True     # False: a hub before v3.113, the chat, reply and memory routes answer 404
         self.board_memory = []     # v3.113 what the PMs remember
+        self.plan_questions = True  # False: a hub before v3.117, a device answers no owner question of a PLAN job
         self.self_approve = True   # the lane's self-approve setting: a device approves AUTO jobs outside managed projects
 
     # ---- helpers
@@ -220,6 +224,8 @@ class World:
                         "last_activity_at": j.get("last_activity_at"), "open_questions": len(self.open_questions(j["id"])),
                         "flags": [f["kind"] for f in self.flags if f["job_id"] == j["id"] and f["cleared_at"] is None]}
                        for j in self.jobs.values() if j.get("project_id") == p["id"]]
+        if self.fast_fix_routes:
+            out["fast_fixes"] = [copy.deepcopy(f) for f in self.fast_fixes.values() if f["project_id"] == p["id"]]
         return out
 
     # ---- person routes
@@ -518,6 +524,12 @@ class DeviceHub:
             if not (self.w.qualifier_answers and (j["state"] == "needs_answers" or q["answer"] is not None)):
                 _err(403, "forbidden")
             audit = "answered qualifier question %s as %s (BigBossSteven, v3.17)" % (qid, self.actor)
+            if agents.is_plan(j):
+                project = self.w.projects.get(j.get("project_id")) or {}
+                asked = [x["id"] for x in agents.pm_questions(self.w.view(j))]
+                if not (self.w.plan_questions and project.get("mode") == "managed" and qid in asked):
+                    _err(403, "forbidden", "only the owner answers for a PLAN job")
+                audit = "answered qualifier question %s as %s (project manager, v3.117)" % (qid, self.actor)
         if q["answer"] is not None:
             _err(422, "bad_body")
         if audit:
@@ -977,9 +989,14 @@ class DeviceHub:
                 "flags": [f["kind"] for f in v["flags"] if f["cleared_at"] is None]})
         out = {"board": {"id": bid, "lane": self.lane, "kind": "project" if p else "standing", "name": p["title"] if p else bid,
                          "mode": p.get("mode") if p else None, "goal": None, "state": p["state"] if p else None}, "jobs": jobs}
+        if self.w.fast_fix_routes:
+            out["fast_fixes"] = [copy.deepcopy(f) for f in self.w.fast_fixes.values() if f["project_id"] == bid]
         if self.w.board_routes:
             out["log"] = [copy.deepcopy(e) for e in reversed(self.w.board_entries) if e["board_id"] == bid and not e["reply_to"]][:20]
         return out
+
+    def project_mode(self, pid):
+        return self.board(pid)["board"]["mode"]
 
     def log_board(self, bid, text, job_id=None):
         self._log("log_board", bid)
@@ -1078,7 +1095,7 @@ class DeviceHub:
 
     def list_projects(self, lane=None, state=None):
         self._log("list_projects", state)
-        return [{k: p[k] for k in ("id", "lane", "title", "state", "drive", "doc_version")}
+        return [{k: p[k] for k in ("id", "lane", "title", "state", "drive", "doc_version", "mode") if k in p}
                 for p in self.w.projects.values() if p["lane"] == self.lane and (state is None or p["state"] == state)]
 
     def put_project_doc(self, pid, doc, base_version, note=None):
@@ -1150,10 +1167,56 @@ class DeviceHub:
             return self.w.view(old)
         if key.startswith("pm:") and sum(1 for j in mine if (j.get("idempotency_key") or "").startswith("pm:")) >= 3:
             _err(429, "manager_limit")
-        jid = self.w.create_job(self.lane, repo or (p["repos"] or [""])[0], title, prompt, state="qualifying",
+        jid = self.w.create_job(self.lane, repo or (p["repos"] or [""])[0], title, prompt, state="qualifying", drive=p["drive"],
                                 idempotency_key=key, project_id=pid, project_role="change", related_repos=list(related_repos or []))
         p["changes"].append({"kind": "job", "text": "job %s started: %s" % (jid, title), "job_id": jid, "section_key": None})
         return self.w.view(self.w.jobs[jid])
+
+    # ---- v3.115 fast fixes
+    def _fast_fix_project(self, pid):
+        if not self.w.fast_fix_routes:
+            _err(404, "not_found", "no such route")
+        p = self._project(pid)
+        if p.get("mode") != "managed" or p["state"] != "active":
+            _err(409, "bad_state")
+
+    def open_fast_fix(self, body):
+        self._log("open_fast_fix", body["fast_pr"])
+        j = self._job(body["job_id"])
+        self._fast_fix_project(j.get("project_id"))
+        old = next((f for f in self.w.fast_fixes.values() if f["fast_pr"] == body["fast_pr"]), None)
+        if old:
+            return copy.deepcopy(old)
+        fid = "%08d-fast" % next(self.w.seq)
+        self.w.fast_fixes[fid] = dict(
+            {k: None for k in ("permanent_pr", "permanent_sha", "undo_pr", "undo_sha", "undo_reason", "merged_at",
+                               "permanent_at", "undo_at", "ended_at")},
+            **body, id=fid, project_id=j["project_id"], lane=self.lane, state="open", started_by=self.actor,
+            created_at=self.w.now, updated_at=self.w.now)
+        return copy.deepcopy(self.w.fast_fixes[fid])
+
+    def set_fast_fix(self, fid, body):
+        self._log("set_fast_fix", fid, sorted(body))
+        f = self.w.fast_fixes.get(fid)
+        if f is None or not self.w.fast_fix_routes:
+            _err(404, "not_found")
+        st = body.get("state")
+        if not st:  # a state is recorded also after the project stopped
+            self._fast_fix_project(f["project_id"])
+        if st == f["state"]:
+            return copy.deepcopy(f)
+        came = {"merged": "open", "dropped": "open"}.get(st, "merged") if st else "open" if "fast_sha" in body else "merged"
+        need = {"closed": "permanent_pr", "undone": "undo_pr"}.get(st)
+        if f["state"] != came or (need and not f[need]) or ("permanent_pr" in body and f["undo_pr"]):
+            _err(409, "bad_state")
+        f.update(body, updated_at=self.w.now)
+        if "permanent_pr" in body:
+            f.update(permanent_sha=body.get("permanent_sha"), permanent_at=self.w.now)
+        if "undo_pr" in body:
+            f["undo_at"] = self.w.now
+        if st:
+            f["merged_at" if st == "merged" else "ended_at"] = self.w.now
+        return copy.deepcopy(f)
 
     def retry_project_section(self, pid, key):
         self._log("retry_project_section", pid, key)

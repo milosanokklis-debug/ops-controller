@@ -34,7 +34,9 @@ class AuxMixin:
         return bool(self.login_hold or now < self.usage_until
                     or board and any(a.get("board") == board for a in self.aux.values()))
 
-    def _launch_aux(self, jid, role, job, now, key, text, check=None):
+    def _launch_aux(self, jid, role, job, now, key, text, check=None, in_managed=False, problem=None):
+        """in_managed: the job is in an AI-managed project, where a role of the role table starts from its entry.
+        problem: what a PM run is counted on (board_pm._pm_count)."""
         board = agents.board_id(job) if role == "pm" else None
         if self._aux_held(board, now):
             return None
@@ -47,7 +49,7 @@ class AuxMixin:
         sid = self.new_sid()
         rule, hooks, board_env = managed.additions(self, role, job, now, key=key)
         cmd = agents.command(role, job, cwd=cwd, session_id=sid, text=text + rule, env=self.env,
-                             add_dirs=_add_dirs(cwd, overlay), hooks=hooks)
+                             add_dirs=_add_dirs(cwd, overlay), hooks=hooks, managed=in_managed)
         try:
             env = agents.env(self.env, role, jid, self.state_dir, gh_token=(overlay or {}).get("GH_TOKEN"), check=check)
             env.update({k: v for k, v in (overlay or {}).items() if k != "GH_TOKEN"}, **board_env)
@@ -58,8 +60,13 @@ class AuxMixin:
         k = "%s:%s" % (jid, role)
         self.aux[k] = {"job_id": jid, "role": role, "pid": getattr(h, "pid", None), "session_id": sid, "key": key,
                        "started_at": now, "cwd": cwd, "log": getattr(h, "out_path", None),
-                       "agent": agents.agent_name(role, job), **({"board": board} if board else {})}
+                       "agent": agents.agent_name(role, job), **({"board": board, "problem": problem} if board else {})}
         self.aux_handles[k] = h
+        if role == "pm":  # `opsctl pm` in the run reads its record (state.pm_run), maybe before the hub call below ends
+            try:
+                self._save(now)
+            except OSError as e:  # the run is live and still has to be counted; the save at the end of the tick is next
+                self.log("job %s: the record of its pm is not saved yet: %s" % (jid, e))
         self._run_row(role, jid, self.aux[k]["log"], now, agent=self.aux[k]["agent"])
         self.log("job %s: %s started (%s, try %d)" % (jid, role, key, self.tries[key]))
         return h
@@ -99,12 +106,14 @@ class AuxMixin:
     def _qualifier_steven(self, jid, job, now):
         """Steven on the Qualifier's open owner questions: one run per job, each question tried at most once, no
         HELPMEE and no ask (the owner's question stays open). Art-direction questions and rules.py matches are left for
-        the owner unlaunched."""
+        the owner unlaunched. On a PLAN job only the PM gets his two questions; what he leaves is the owner's."""
         if self._aux_running(jid, "steven"):
             return
         mine = set(self.qsteven[jid].get("questions") or [])
-        todo = [q for q in job.get("questions") or [] if q.get("id") in mine and q.get("audience") == "owner"
-                and q.get("answer") is None and not self.tries.get("qsteven:%s" % q["id"])]
+        plan = agents.is_plan(job)
+        todo = [q for q in (agents.pm_questions(job) if plan else job.get("questions") or [])
+                if q.get("id") in mine and q.get("audience") == "owner" and q.get("answer") is None
+                and not self.tries.get("qsteven:%s" % q["id"])]
         if not todo:
             return
         ask, skipped = [], []
@@ -113,12 +122,14 @@ class AuxMixin:
             (skipped if why else ask).append((q, why))
         if [q for q, _ in ask if self._manager_first(jid, job, "question", q["id"], q.get("text"), now)]:
             return
-        for q, _ in skipped + ask[1:]:
+        for q, _ in skipped + ([] if plan else ask[1:]):
             self.tries["qsteven:%s" % q["id"]] = 1  # ask[0] is counted by _launch_aux
         if not ask:
             self.log("job %s: Qualifier question(s) %s left for the owner (%s)"
                      % (jid, ", ".join(q["id"] for q, _ in skipped), "; ".join(w for _, w in skipped)))
             return
+        if plan:
+            return  # not counted in tries: a PM who may not run yet, or the next board's, still gets it
         self._launch_aux(jid, "steven", job, now, "qsteven:%s" % ask[0][0]["id"],
                          agents.prompt("steven", job, questions=[q for q, _ in ask], skipped=skipped))
 
@@ -134,8 +145,7 @@ class AuxMixin:
         browser_key = "devops-browser:%s" % asked["id"] if asked else None
         if (asked and asked["ended"] >= (browser_gate.seconds(f.get("set_at")) or 0)
                 and not self.tries.get(browser_key)):
-            if self._launch_aux(jid, "devops", job, now, browser_key,
-                                self._devops_prompt(jid, job, f, killed, self._browser_answer(asked))):
+            if self._start_devops(jid, job, f, now, browser_key, killed, self._browser_answer(asked)):
                 self.aux["%s:devops" % jid]["flag_key"] = key  # its kill is noted for the flag, not the question
             return
         if self._manager_first(jid, job, f.get("kind"), ref, f.get("reason"), now):
@@ -147,11 +157,19 @@ class AuxMixin:
                                    % (f.get("kind"), tries, " ".join(str(f.get("reason") or "").split())[:300])):
                     self.tries[key + ":helpmee"] = 1
             return
-        self._launch_aux(jid, "devops", job, now, key, self._devops_prompt(jid, job, f, killed))
+        self._start_devops(jid, job, f, now, key, killed)
 
-    def _devops_prompt(self, jid, job, f, *sections):
+    def _start_devops(self, jid, job, f, now, key, *sections):
+        try:
+            in_managed = managed.mode(self, job, now) == "managed"
+        except HubError as e:
+            self.log("job %s: project %s not read, so its mode is unknown and Devops is not started: %s" % (jid, job["project_id"], e))
+            return None
         extra = "\n\n".join(x for x in (self._slot_facts(jid), self._ci_facts(jid), *sections) if x)
-        return agents.prompt("devops", job, flag=f, extra=extra)
+        if in_managed:  # that run has no agent file
+            extra = extra.replace("see your system prompt", "see `opsctl docs devops`")
+        return self._launch_aux(jid, "devops", job, now, key, in_managed=in_managed,
+                                text=agents.prompt("devops", job, flag=f, extra=extra, env=self.env if in_managed else None, managed=in_managed))
 
     def _browser_answer(self, asked):
         said = (agents._answers([asked["question"]], self.lane, self.env) if asked["question"] else
@@ -212,7 +230,8 @@ class AuxMixin:
                 if alive:
                     h.kill()
                 # _relaunch replaces the slot, so this run's final row goes now (v3.18)
-                self._run_row(s.get("role"), jid, s.get("log"), s.get("started_at"), now, alive, s.get("agent"))
+                self._run_row(s.get("role"), jid, s.get("log"), s.get("started_at"), now, alive, s.get("agent"),
+                              s.get("resumed", False))
             os.remove(p)
             text = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]|[\x00-\x08\x0b-\x1f\x7f]", "", str(rq.get("note") or ""))
             if rq.get("kind") == "ci-handback":  # check output keeps its lines

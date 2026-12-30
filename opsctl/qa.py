@@ -7,14 +7,17 @@ and Kevin answers with `opsctl job qa --verdict PASS|FAIL --pr <url> --sha <head
 The latest verdict for a PR counts, only while the PR's head is still that sha, and only with a proof record of
 kind `qa` at that sha (hub v3.82; a verdict without one is unproven). `opsctl job progress` refuses any
 text starting with `qa:` (gate.reserved). He is required for every PR job of the work and hub lanes, and in the personal lane
-when the `qa_kevin` setting is true.
+when the `qa_kevin` setting is true; for a job of an AI-managed project only when a PR is risky, in every lane (`why`).
 """
 import re
 
-from opsctl import proof
+from opsctl import proof, risk
 
 _REQUEST = re.compile(r"qa: request sha=([0-9a-f]{40,64}) pr=(\S+)")
 _VERDICT = re.compile(r"qa: verdict=(PASS|FAIL) sha=([0-9a-f]{40,64}) pr=(\S+)")
+
+
+BY_LANE = "the job's lane"  # why() outside AI-managed projects
 
 
 def request_entry(pr, sha):
@@ -32,6 +35,21 @@ def required(job, s):
     if j.get("agent") == "local-builder":
         return False
     return (j.get("lane") or s.get("lane")) in ("work", "hub") or s.get("qa_kevin") is True
+
+
+def why(job, s, managed, gh, heads):
+    """Why the job's PRs need QA Kevin's PASS, or None: the one rule of `opsctl job` and the listener. managed: the job
+    belongs to an AI-managed project, where only risk decides; elsewhere `required`. gh: a ci.Reads. heads: {pr: head sha}
+    of every PR of the job, None for a PR that cannot be read. The changed files are read only when nothing else decides."""
+    if not managed:
+        return BY_LANE if required(job, s) else None
+    if (job or {}).get("agent") == "local-builder":
+        return None
+    known = risk.reason(job, [])
+    if known:
+        return known
+    lists = [head and gh.files(pr, head) for pr, head in heads.items()]
+    return risk.reason(job, None if None in lists else [f for files in lists for f in files])
 
 
 def _texts(job):

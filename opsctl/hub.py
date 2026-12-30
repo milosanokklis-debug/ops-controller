@@ -438,6 +438,10 @@ class CliHub:
         """{board, jobs: {state: [job]}, log}: the open jobs and the newest closed ones."""
         return self._ok("GET", "/boards/%s" % _jid(board_id))[1]
 
+    def project_mode(self, project_id):
+        """The project's mode from its board: about 45 rows, where get_project reads hundreds."""
+        return self.board(project_id)["board"]["mode"]
+
     def log_board(self, board_id, text, job_id=None):
         """A standing board's log; a project logs with add_project_change."""
         body = {"text": _cap(text, MAX_BOARD_LOG)}
@@ -511,6 +515,16 @@ class CliHub:
         body = {"title": title, "prompt": _cap(prompt), "idempotency_key": key}
         body.update({k: v for k, v in (("repo", repo), ("related_repos", list(related_repos or []))) if v})
         return self._ok("POST", "/projects/%s/jobs" % _jid(project_id), body)[1]
+
+    # ---- contract v3.115 fast fixes (404 on a hub before it)
+    def open_fast_fix(self, body):
+        """{job_id, repo, reason, fast_pr, fast_sha, starter}; the same fast_pr again answers with its record as it is."""
+        return self._ok("POST", "/fast-fixes", body)[1]
+
+    def set_fast_fix(self, fix_id, body):
+        """One step: {fast_sha}, {permanent_pr, permanent_sha?}, {undo_pr, undo_sha, undo_reason} or {state}. Out of
+        order it is 409 bad_state."""
+        return self._ok("POST", "/fast-fixes/%s" % _jid(fix_id), body)[1]
 
     def retry_project_section(self, project_id, key):
         """A failed section drops its job; the hub starts it again (409 bad_state when it is not failed)."""

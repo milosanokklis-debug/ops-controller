@@ -16,8 +16,8 @@ hub before v3.109 and standing_board_pm false keep today's path.
 """
 from opsctl import agents, limits, managed, rules
 from opsctl.hub import HubError, seconds
-from opsctl.listen.common import ENDED, MERGE_REFUSED, _active, update_notice
-from opsctl.listen.project_manager import _day
+from opsctl.listen.common import ENDED, MERGE_REFUSED, _active, _day, update_notice
+from opsctl.listen.fast_fix import FLAG
 from opsctl.listen.project_scribe import JOB_KEYS
 from opsctl.pmcli import PREFIX, RETRYABLE
 
@@ -74,7 +74,7 @@ class BoardPmMixin:
             return None
         text = str(text or "")
         if job.get("project_role") == "plan" or (kind == "helpmee" and _owners(text)) \
-                or (kind == "devops" and text.startswith(PREFIX)):
+                or (kind == "devops" and text.startswith((PREFIX, FLAG))):
             return False
         key, event = "pm:%s:%s" % (kind, ref), "%s:%s" % (kind, ref)
         if kind == "question":  # it moves with its job (`opsctl pm move`), and the new board's PM has its own try
@@ -143,8 +143,8 @@ class BoardPmMixin:
             if self._aux_held(board, now):
                 continue
             k, event = "%s:pm" % job["id"], dict(e["event"], chat=self._pm_chat(board))
-            if self._launch_aux(str(job["id"]), "pm", job, now, key, agents.prompt("pm", job, event=event, env=self.env)):
-                self.aux[k]["problem"] = e["problem"]
+            if self._launch_aux(str(job["id"]), "pm", job, now, key, agents.prompt("pm", job, event=event, env=self.env),
+                                problem=e["problem"]):
                 self._pm_count(self.aux[k], 1)
             elif not e["flagged"] and kind != "qa-fail" and self.tries.pop(key, None):  # nobody else takes a board's own event
                 self.recover_next[key] = now + MERGE_REFUSED
@@ -198,11 +198,12 @@ class BoardPmMixin:
         """The faults() of an AI-managed project; its classic manager has nothing to do any more."""
         self.manager_q = {k: e for k, e in self.manager_q.items() if e["job"].get("project_id") != p["id"]}
         cancelled = {"failed:%s" % j.get("id") for j in p.get("jobs") or [] if j.get("state") == "cancelled"}
-        for fault, line in found:
+        for fault, line, *said in found:  # said: outside text, data for the PM
             if fault in cancelled:
                 continue
             event = ":".join(fault.split(":")[:2]) if fault.startswith("dead:") else fault
-            self._pm_event("pm:%s" % event, event, plan, fault.split(":")[1], line, "")
+            about = fault.split(":")[1:3 if fault.startswith("fast-fix:") else 2]  # each trouble of a fast fix is its own problem
+            self._pm_event("pm:%s" % event, event, plan, ":".join(about), line, "".join(said))
 
     def _pm_jobs(self, jobs, now):
         """A board job that left the open list and failed or died is an event; one that is open again may be one again."""

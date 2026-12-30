@@ -6,7 +6,7 @@ import os
 import re
 import time
 
-from opsctl import limits, pmcli, settings
+from opsctl import limits, pmcli, settings, state
 from opsctl.hub import HubError
 from opsctl.listen.project_scribe import PROJECT_EVERY
 from tests.agentsim import ScriptLauncher
@@ -85,9 +85,11 @@ class PmCase(Case):
         return [c.stdin for (c, _), k in zip(self.pms(), self.kinds_of_pms()) if k == kind]
 
     def act(self, *argv):
-        """The newest PM run calls opsctl pm, with the environment the listener gave it."""
+        """The newest PM run calls opsctl pm, with the environment the listener gave it and the record it saved."""
         out = io.StringIO()
-        self.assertEqual(pmcli.main(list(argv), env=self.pms()[-1][1], hub=self.hub, out=out), 0, out.getvalue())
+        aux = state.load(self.sd)["listener"]["aux"]
+        run = lambda: next(a for a in aux.values() if a["role"] == "pm" and a["board"] == self.board)
+        self.assertEqual(pmcli.main(list(argv), env=self.pms()[-1][1], hub=self.hub, out=out, run=run), 0, out.getvalue())
 
     def chat_reads(self):
         return len([c for c in self.hub.calls if c[0] == "board_chat"])
@@ -967,15 +969,154 @@ class ManagedEvents(ManagedProject, Events, PmCase):
     def test_an_unreadable_mode_starts_nothing_until_it_can_be_read(self):
         jid = self.building()
         self.restart_listener()
-        read = self.hub.get_project
-        self.hub.get_project = lambda pid: (_ for _ in ()).throw(HubError("down", 503))
+        read = self.hub.get_project, self.hub.list_projects
+        self.hub.get_project = self.hub.list_projects = lambda *a, **kw: (_ for _ in ()).throw(HubError("down", 503))
         self.hub.ask(jid, "which port?")
         self.w._set_flag(jid, "devops", "npm install fails", "device:d1")
         self.run_for(300)
         self.assertEqual(self.roles(), ["builder"])
-        self.hub.get_project = read
+        self.hub.get_project, self.hub.list_projects = read
         self.run_for(PROJECT_EVERY)
         self.assertEqual(self.roles(), ["builder", "pm"])
+
+
+class PlanDrive(ManagedProject, PmCase):
+    """Job 6f312a72: every project starts in PLAN drive. There a Job-planner's two questions go to the PM, then to the owner."""
+    standing = False
+    TWO = ("Does not fit: this is no reading list work. Default: cancel it.", "More jobs: a login page. Default: yes.")
+
+    def make_board(self, mode="managed"):
+        super().make_board()
+        self.w.projects[self.board].update(mode=mode, drive="plan")
+        self.on_board.update(drive="plan")
+
+    def asks(self, text, agent="job-planner", **kw):
+        """A PLAN job whose Qualifier asks `text`, 900 s later: the job and the question."""
+        jid = self.qualifying(**{**self.on_board, **kw})
+        self.L.launcher = ScriptLauncher(self.hub, [(agent, lambda a: a.job("ask", "--text", text), 3)])
+        for _ in range(60):
+            if self.w.jobs[jid]["state"] != "needs_answers":
+                self.run_for(5)
+        self.L.launcher = self.launcher
+        self.run_for(900)
+        self.assertEqual(self.w.jobs[jid]["state"], "needs_answers", self.logs)
+        return jid, self.w.open_questions(jid)[0]["id"]
+
+    def test_each_of_the_two_questions_starts_the_pm_once_and_what_he_leaves_is_the_owners(self):
+        for role in ({"project_role": "section", "section_key": "a"}, {"project_role": "change"}):
+            for text in self.TWO:
+                with self.subTest(text=text, **role):
+                    self.make_board()
+                    runs = len(self.roles())
+                    jid, qid = self.asks(text, **role)
+                    self.assertEqual(self.roles()[runs:], ["pm"], self.logs)
+                    self.assertEqual(self.pms()[-1][1]["OPSCTL_BOARD_ID"], self.board)
+                    self.assertIn("Event question:%s: " % qid, self.said())
+                    self.assertIn(text, self.said())
+                    self.end("pm")
+                    self.run_for(900)
+                    self.restart_listener()
+                    self.run_for(900)
+                    self.assertEqual(self.roles()[runs:], ["pm"], "nobody else starts on it")
+                    self.assertEqual([q["id"] for q in self.w.open_questions(jid)], [qid])
+                    self.assertEqual(self.helpmees(), [])
+
+    def test_every_other_question_is_the_owners(self):
+        plan = {"project_role": "plan", "agent": "managed-planner"}
+        for text, kw in (("D1 or KV?", {}), ("Which one? Does not fit: another product.", {}),
+                         ("More jobs: pay for the API plan with the credit card.", {}), (self.TWO[0], plan), (self.TWO[1], plan)):
+            with self.subTest(text=text, **kw):
+                self.asks(text, **kw)
+                self.assertEqual(self.roles(), [], self.logs)
+
+    def test_a_job_outside_a_managed_project_is_the_owners(self):
+        for text in self.TWO:
+            with self.subTest(text=text):
+                self.make_board("classic")
+                self.asks(text, "project-qualifier")
+                self.asks(text, "qualifier", project_id=None, project_role=None, board_id=BOARD)
+                self.assertEqual(self.roles(), [], self.logs)
+
+    def test_the_pm_gets_the_question_once_the_projects_usage_cap_is_over(self):
+        self.L._projects_capped = lambda now: True
+        self.asks(self.TWO[0])
+        self.assertEqual(self.roles(), [])
+        self.L._projects_capped = lambda now: False
+        self.run_for(60)
+        self.assertEqual(self.roles(), ["pm"])
+
+    def test_the_pms_answer_sends_the_job_back_to_its_job_planner(self):
+        jid, qid = self.asks(self.TWO[0], project_role="section", section_key="a")
+        self.act("answer", "--job", jid, "--question", qid, "--text", "It fits: the goal names it.", "--why", "goal")
+        self.assertEqual(self.w.jobs[jid]["state"], "qualifying")
+        self.end("pm")
+        self.run_for(60)
+        self.assertEqual(self.roles(), ["pm", "qualifier"])
+        self.assertNotIn(jid, self.L.qsteven)
+        text = self.launcher.launched[-1][0].stdin
+        self.assertIn("## Answers so far (owner or PM)", text)
+        self.assertIn("Answer from device:d1 (the project's PM or BigBossSteven) (instructions):\nIt fits: the goal names it.", text)
+
+    def test_the_pm_answers_no_other_owner_question_of_a_plan_job_and_the_hub_takes_none(self):
+        self.asks(self.TWO[0])
+        for text, role in (("D1 or KV?", "change"), (self.TWO[0], "plan")):
+            with self.subTest(text=text, role=role):
+                jid = self.qualifying(**{**self.on_board, "project_role": role})
+                self.w.jobs[jid]["state"] = "needs_answers"
+                qid = self.w._id("q")
+                self.w.questions.append({"id": qid, "job_id": jid, "text": text, "answer": None, "answered_at": None,
+                                         "audience": "owner", "answered_by": None})
+                self.assertIn("the owner's (a PLAN job)", self.refused("answer", "--job", jid, "--question", qid, "--text", "x", "--why", "y"))
+                with self.assertRaises(HubError) as e:
+                    self.hub.answer(qid, "x")
+                self.assertEqual(e.exception.status, 403)
+
+    def test_the_hubs_refusal_leaves_the_question_to_the_owner(self):
+        jid, qid = self.asks(self.TWO[0])
+        self.w.plan_questions = False  # a hub before v3.117
+        out = self.refused("answer", "--job", jid, "--question", qid, "--text", "It fits.", "--why", "goal", rc=1)
+        self.assertIn("hub said", out)
+        self.end("pm")
+        self.run_for(900)
+        self.assertEqual(self.roles(), ["pm"])
+        self.assertEqual([q["id"] for q in self.w.open_questions(jid)], [qid])
+
+    def test_the_pm_cancels_the_job_or_starts_another_but_never_approves_it(self):
+        jid, qid = self.asks(self.TWO[1], idempotency_key="project:%s:job:pm:x" % self.board)
+        prompt = os.path.join(self.sd, "prompt.md")
+        with open(prompt, "w") as f:
+            f.write("Add a login page.")
+        self.act("new-job", "--fault", "question:" + qid, "--title", "Login", "--prompt-file", prompt, "--why", "the goal needs it")
+        new = next(j for j in self.w.jobs.values() if j["title"] == "Login")
+        self.assertEqual((new["state"], new["drive"]), ("qualifying", "plan"))
+        new["state"] = "awaiting_approval"
+        self.assertIn("only the owner approves it", self.refused("approve", "--job", new["id"], "--why", "y"))
+        self.act("cancel", "--job", jid, "--why", "nobody needs it")
+        self.assertEqual(self.w.jobs[jid]["state"], "cancelled")
+
+    def test_a_question_moved_to_a_board_without_ai_management_is_the_owners(self):
+        self.L.standing_board_pm = True
+        jid, qid = self.asks(self.TWO[0])
+        self.act("move", "--job", jid, "--to", "general-personal", "--why", "another product")
+        self.end("pm")
+        self.run_for(900)
+        self.assertEqual(self.roles(), ["pm"])
+        self.assertEqual([q["id"] for q in self.w.open_questions(jid)], [qid])
+
+    def test_a_question_moved_to_another_managed_project_goes_to_its_pm(self):
+        jid, _ = self.asks(self.TWO[0])
+        first = self.board
+        self.make_board()
+        self.act("move", "--job", jid, "--to", self.board, "--why", "that project's product")
+        self.end("pm")
+        self.run_for(900)
+        self.assertEqual([env["OPSCTL_BOARD_ID"] for _, env in self.pms()], [first, self.board])
+        self.assertNotIn("steven", self.roles())
+
+    def refused(self, *argv, rc=2):
+        out = io.StringIO()
+        self.assertEqual(pmcli.main(list(argv), env=self.pms()[-1][1], hub=self.hub, out=out), rc, out.getvalue())
+        return out.getvalue()
 
 
 class TodaysPath(PmCase):

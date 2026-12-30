@@ -6,7 +6,7 @@ import os
 import re
 import unittest
 
-from tests.fakes import FakeHandle, agent_of
+from tests.fakes import FakeHandle, RepoReads, agent_of
 from tests.test_listener import Case
 
 URL = "https://github.com/me/app/pull/80"
@@ -30,8 +30,12 @@ class FakeGh:
     def __init__(self):
         self.calls, self.views, self.behind, self.update_rc, self.fail, self.raw = [], {}, 0, 0, False, None
         self.listed = []  # rows `gh pr list` answers
+        self.repo = RepoReads()
 
     def __call__(self, repo, argv):
+        known = None if self.fail else self.repo(argv)
+        if known:
+            return known
         self.calls.append((repo, list(argv)))
         if self.fail:
             return 1, ""

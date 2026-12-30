@@ -101,6 +101,26 @@ class StartTest(PlannerCase):
         self.assert_managed(jid, "section")
 
 
+class AnswersTest(PlannerCase):
+    """Whose answers a planning job's next session is told it got."""
+
+    def text(self, role, drive, question):
+        jid = self.planning(role, drive=drive)
+        self.w.questions.append({"id": "q" + jid, "job_id": jid, "text": question, "answer": "Go on.", "answered_at": 1,
+                                 "audience": "owner", "answered_by": "device:d1"})
+        self.start(jid)
+        return self.launcher.launched[-1][0].stdin
+
+    def test_a_job_planner_hears_the_pm_in_both_drives_and_the_planner_only_the_owner(self):
+        for role in ("section", "change"):
+            for drive, by, who in (("plan", "owner or PM", "the project's PM or BigBossSteven"), ("auto", "owner, PM or BigBossSteven", "BigBossSteven")):
+                with self.subTest(role=role, drive=drive):
+                    text = self.text(role, drive, "Does not fit: another product.")
+                    self.assertIn("## Answers so far (%s)" % by, text)
+                    self.assertIn("Answer from device:d1 (%s) (instructions):\nGo on." % who, text)
+        self.assertIn("## Answers so far (the owner's)", self.text("plan", "plan", "Which goal?"))
+
+
 class AgainTest(PlannerCase):
     """A Qualifier always starts again in a fresh session: it stays in its managed role."""
 
@@ -297,6 +317,11 @@ class PageTest(Case):
             self.assertIn(flag, flags)
             self.assertIn(flag, text)
 
+    def test_the_job_planners_page_says_when_qa_kevin_reviews_a_light_job(self):
+        text = " ".join(page("job-planner").split())
+        self.assertNotIn("`--mode light`, QA Kevin no", text)
+        self.assertIn("`Risky: yes (<why>)`", text)
+
     def test_the_planners_page_names_only_commands_of_its_role(self):
         text = page("planner")
         self.assertEqual(unknown(text), [])
@@ -317,6 +342,17 @@ class PageTest(Case):
     def test_the_two_questions_are_the_ones_the_pm_looks_for(self):
         for start in ("Does not fit:", "More jobs:"):
             self.assertIn('opsctl job ask --text "%s' % start, page("job-planner"))
+
+    def test_both_pages_say_who_answers_the_two_questions_in_each_drive(self):
+        for name, plan, auto in (("job-planner", "In PLAN drive, how every project starts, the PM answers these two first, then the owner",
+                                  "In AUTO the PM answers first, then BigBossSteven"),
+                                 ("pm", "In PLAN drive, how every project starts, these are the only ones of a job in planning you get; what you leave is the owner's",
+                                  "In AUTO what you leave goes to BigBossSteven")):
+            with self.subTest(name):
+                text = " ".join(page(name).split())
+                self.assertIn(plan, text)
+                self.assertIn(auto, text)
+        self.assertIn("A job you start in a PLAN project waits for the owner's approval", " ".join(page("pm").split()))
 
 
 del Case, PlannerCase  # base classes: not run on their own

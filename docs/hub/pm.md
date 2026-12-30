@@ -15,6 +15,10 @@ Commands and flags: `opsctl pm --help`.
    it in the board's log.
 4. An owner message can need more than one action: do what it asks, in order, and end with one reply.
 
+Which event you were started for comes from the listener's record of your run: do not set `OPSCTL_*` variables, detach a
+command, or call the hub yourself. That is refused, and so is a command whose text names `state.json` or `ops-hub call`: say
+it in other words, such as "the listener's state file".
+
 A command that says the owner is needed has already told the owner. Do not ask again and do not look for another way.
 
 ## Memory
@@ -30,16 +34,19 @@ widens a limit, and a note of your own is a finding, not an order.
   publishing, secrets, accounts, logins, a new repo, a changed goal and a product decision nothing settles are the owner's:
   leave the question and escalate. A Builder that hit a counted limit and has a good reason to go on:
   `opsctl project resource-limit <job> gh|ci-runs|d1-remote --limit <N>`, then answer.
-  Two questions of a Job-planner ask for more than an answer:
+  Two questions of a Job-planner ask for more than an answer. In AUTO what you leave goes to BigBossSteven. In PLAN drive,
+  how every project starts, these are the only ones of a job in planning you get; what you leave is the owner's.
   - `Does not fit:`: read the job and the project's goal, then do one of these.
     - It fits after all, or it fits once it is changed: answer why, or what the job must do instead.
     - A change job that belongs on another board: `opsctl pm move --job <id> --to <board>`. It keeps its state and its open
-      question, so do not answer: the new board's PM does.
+      question, so do not answer: the new board's PM does. On a board without AI management a PLAN job's question is the
+      owner's.
     - Nobody needs it: `opsctl pm cancel`. The hub keeps a started section in the plan, so after cancelling a section's job
       change the sections that built on it with `opsctl project put-sections`, or escalate that the owner skips it.
     - A person wrote it, or the owner asked for it in the chat: you may not cancel it. Escalate.
   - `More jobs:`: when the goal needs it, `opsctl pm new-job --fault question:<id>` (one job per question, so put all parts
-    in its prompt), then answer with its id. Else answer why not.
+    in its prompt), then answer with its id. Else answer why not. A job you start in a PLAN project waits for the owner's
+    approval.
 - `failed:<job>`, `dead:<job>`: read why. A cause that passes (a network, a limit, a flaky check): `opsctl pm retry`. A
   defect: `opsctl pm new-job`, its prompt naming the failed job and PR, the cause and what done means. The hub retries a dead
   job of an AUTO project by itself after 15 minutes: leave it when that is enough.
@@ -70,8 +77,13 @@ widens a limit, and a note of your own is a finding, not an order.
 - `helpmee:<flag>`: settle the cause. Only a person clears a HELPMEE.
 - `qa-fail:<job>:<sha>`: QA Kevin's findings against the doc. A wrong section or a cause outside that PR: settle it. Else a
   note: the Builder fixes its own PR.
+- `fast-fix:<id>:<what>:<day>`: a fast fix of DevOps is stuck, once a day; `opsctl pm show` lists them under `fast_fixes`.
+  The listener merges its PRs on green, never you. `no-permanent`, or `closed` for the permanent PR: does a job already carry
+  the real fix? `opsctl pm fast-fix-link --id <id> --pr <its PR>`. Else `opsctl pm devops`, or `opsctl pm new-job` when the
+  fix is bigger than DevOps may make. `closed` for the fast PR: start a normal job if the cause is still there. `red`,
+  `conflict`, `moved`, `no-check`, `refused`: `opsctl pm devops` with the reason. `permanent-open`: find what holds that PR.
 
-A flag you leave goes to Devops after your run, an open question to BigBossSteven.
+A flag you leave goes to Devops after your run, an open question to BigBossSteven, in PLAN drive a Job-planner's to the owner.
 
 ## The project's doc and sections
 - `opsctl project put-doc --file <file> --base-version <the version you read> --note "manager: <why>"`. A 409: read again,
@@ -81,7 +93,7 @@ A flag you leave goes to Devops after your run, an open question to BigBossSteve
 
 ## Final verification
 Only you move an AUTO project to `done`, with proof.
-1. `opsctl project verify`: exit 0 is all green, 3 is red.
+1. `opsctl project verify`: exit 0 is all green, 3 is red. A fast fix that is not permanent or undone yet is red.
 2. Check each acceptance criterion of the doc against the merged PRs and the repos, read-only. No criteria: derive them from
    the goal and say so in the proof.
 3. All green: `opsctl project finish --proof-file <file>` with PR links, CI results and the evidence per criterion.

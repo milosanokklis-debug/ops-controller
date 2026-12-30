@@ -50,25 +50,25 @@ class StagesMixin:
             h = self._fresh_qualifier(jid, job, now, note=note, model=s.get("model"), fail_job=fail_job,
                                       source=source)
         elif sid and self.session_exists(s.get("cwd"), sid):
-            text = agents.resume_prompt(role, job, answered=answered, extra=extra, qa=self._qa_on(job), env=self.env,
+            text = agents.resume_prompt(role, job, answered=answered, extra=extra, qa=self._qa_said(job, now), env=self.env,
                                         **source)
             h = self.launch(jid, role, job, now, resume=sid, text=text, fail_job=fail_job, source=source)
         else:
             more = agents.resume_prompt(role, job, answered=_answered(job), extra=extra,
-                                        qa=self._qa_on(job), env=self.env, **source)
+                                        qa=self._qa_said(job, now), env=self.env, **source)
             h = self.launch(jid, role, job, now, text=agents.prompt(role, job, extra=more, env=self.env,
-                                                                    qa=self._qa_on(job), **source),
+                                                                    qa=self._qa_said(job, now), **source),
                             fail_job=fail_job, source=source)
         if h is not None:
             self.slots[jid]["seen_q"] = sorted(set(seen) | set(self.slots[jid].get("seen_q") or []))
 
-    def _run_row(self, role, jid, log, started, ended=None, killed=False, agent=None):
+    def _run_row(self, role, jid, log, started, ended=None, killed=False, agent=None, resumed=False):
         """Tell the hub about a run (v3.18, counts only). Never raises; no log path, no row. agent: the one the run's
         record keeps from its start; without it the job's, or the role's default when the job is not known."""
         try:
             if not agent and role in agents.ROLES:
                 agent = agents.agent_name(role, self.jobs.get(jid))
-            body = runs.run_report(role, jid, log, started, ended, None, killed, agent=agent)
+            body = runs.run_report(role, jid, log, started, ended, None, killed, agent=agent, resumed=resumed)
             if body is not None and self.hub.post_run(body) is False:
                 self.log("job %s: run row for the %s refused by the hub (an old hub has no /runs)" % (jid, role))
         except Exception as e:  # noqa: BLE001  # a report must never stop the poll
@@ -100,7 +100,8 @@ class StagesMixin:
             s = self.slots.get(jid)
             if s is None:
                 continue
-            self._run_row(s.get("role"), jid, s.get("log"), s.get("started_at"), now, rc < 0, s.get("agent"))
+            self._run_row(s.get("role"), jid, s.get("log"), s.get("started_at"), now, rc < 0, s.get("agent"),
+                          s.get("resumed", False))
             if s.get("managed") and s.get("role") == "builder":
                 self._memory_note(jid, h.memory_note())
             self._ended(jid, s, rc, now)
@@ -139,9 +140,9 @@ class StagesMixin:
         return j
 
     def _qualifier_asked(self, jid, s, job, now):
-        """This device's Qualifier asked the owner (job needs_answers): Steven may answer first, from here."""
-        if (s.get("role") == "qualifier" and isinstance(job, dict) and job.get("state") == "needs_answers"
-                and not agents.is_plan(job)):  # v3.25: a PLAN Qualifier's questions are the owner's alone
+        """This device's Qualifier asked the owner (job needs_answers): the PM or Steven may answer first, from here
+        (_qualifier_steven; on a PLAN job only the PM, and only his two questions)."""
+        if s.get("role") == "qualifier" and isinstance(job, dict) and job.get("state") == "needs_answers":
             self.qsteven[jid] = {"questions": [q.get("id") for q in _open_questions(job)
                                                if q.get("audience") == "owner"], "at": now}
 
@@ -180,7 +181,7 @@ class StagesMixin:
             return
         if known and self._auto_resume(jid, s, job, rc, now):
             return
-        todo = st == "review" and s.get("role") == "builder" and self._qa_on(job) and qa.pending(job)
+        todo = st == "review" and s.get("role") == "builder" and qa.pending(job)
         why = ("its QA Kevin request for %s@%s pending" % (todo[0][0], todo[0][1][:12])) if todo else "the job still %s" % st
         s.update(state="dead", dead_at=now, why="exited (rc %s) with %s" % (rc, why))
         if s.get("role") == "builder":
@@ -294,7 +295,7 @@ class StagesMixin:
             return False
         if job.get("state") == "building":
             return None if self._merge_held(jid, job, now) else True
-        if job.get("state") != "review" or (self._qa_on(job) and qa.pending(job)):
+        if job.get("state") != "review" or (qa.pending(job) and self._qa_why(job, now)):
             return False
         seen = self._branch_prs(jid, job, now)
         if seen and all(m for _, m, _, _ in seen):
@@ -469,7 +470,7 @@ class StagesMixin:
             return None
         sid = resume or self.new_sid()
         if text is None:
-            text = agents.prompt(role, job, env=self.env, qa=self._qa_on(job), **source)
+            text = agents.prompt(role, job, env=self.env, qa=self._qa_said(job, now), **source)
         plan_q = role == "qualifier" and agents.is_plan(job)
         unread = self._chat_unread(jid, job) if plan_q else []
         if unread:
@@ -479,7 +480,7 @@ class StagesMixin:
         try:
             cmd = agents.command(role, job, cwd=cwd, session_id=None if resume else sid, resume=resume, text=text + rule,
                                  env=self.env, add_dirs=_add_dirs(cwd, overlay), model=model,
-                                 state_dir=self.state_dir, qa=self._qa_on(job), hooks=hooks, **source)
+                                 state_dir=self.state_dir, qa=self._qa_said(job, now), hooks=hooks, **source)
         except ValueError as e:  # a bad session id or tier from the hub
             self.log("job %s: cannot build the %s command: %s" % (jid, role, e))
             if fail_job:
@@ -500,7 +501,8 @@ class StagesMixin:
         chat = plan_q and self._chat_watch(jid, job, h, (overlay or {}).get("GH_TOKEN"))
         self.slots[jid] = {"job_id": jid, "role": role, "pid": getattr(h, "pid", None), "session_id": sid,
                            "cwd": cwd, "model": model, "state": "running", "started_at": now, "dead_at": None,
-                           "repos": self._repos(job), "branch": self._branch(jid, job), "agent": agents.agent_name(role, job),
+                           "resumed": bool(resume), "repos": self._repos(job),
+                           "branch": self._branch(jid, job), "agent": agents.agent_name(role, job),
                            "log": getattr(h, "out_path", None), "seen_q": [q.get("id") for q in _answered(job)]}
         if chat:
             self.slots[jid]["chat"] = True
@@ -559,9 +561,9 @@ class StagesMixin:
             return self._fresh_qualifier(jid, job, now, model=m and m.group(1), source=source)
         if line:
             text = agents.resume_prompt(role, job, answered=_answered(job),
-                                        extra=agents.prompt(role, job, env=self.env, qa=self._qa_on(job),
+                                        extra=agents.prompt(role, job, env=self.env, qa=self._qa_said(job, now),
                                                             **source),
-                                        qa=self._qa_on(job), env=self.env, **source)
+                                        qa=self._qa_said(job, now), env=self.env, **source)
             return self.launch(jid, role, job, now, resume=sid, text=text, source=source)
         return self.launch(jid, role, job, now, source=source)
 

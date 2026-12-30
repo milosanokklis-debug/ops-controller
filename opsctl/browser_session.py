@@ -716,7 +716,6 @@ class Holder:
         if handed:
             raise Asked("The project manager has it now and asks the owner: %s" % text.splitlines()[0])
         try:
-            open_now = browser_gate.waiting(self.hub.job(self.jid) or {})
             if not (open_now and open_now["open"]) and self.hub.ask(self.jid, text, audience="owner") is False:
                 raise HubError("ask refused")
         except HubError:  # some job states take no question: the flag carries the same words

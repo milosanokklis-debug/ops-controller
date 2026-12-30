@@ -1021,7 +1021,10 @@ class OwnerItems(PmCase):
                      "HELPMEE: the owner must log in", "HELPMEE: only the owner can sign in with his Google account",
                      "Please log into Vercel on the PC", "claude login: run it on the PC",
                      "HELPMEE: Vercel asks for the 2FA code", "The login page of Vercel waits for the owner",
-                     "the login test is red: Stripe wants a new login", "npm asks for a one-time password"):
+                     "the login test is red: Stripe wants a new login", "npm asks for a one-time password",
+                     "HELPMEE: Vercel needs the login code from your email", "need the sign-in code Google sent to your phone",
+                     "Please log back in to Cloudflare", "the Claude session expired, re-authenticate on the PC",
+                     "Approve the OAuth consent for Figma"):
             for ref in (self.waiting("helpmee", text), self.waiting("question", text), self.kept("owner-step", text, {})):
                 with self.subTest(text=text, ref=ref):
                     self.assertIn("login", self.refused(*self.answer(ref), board=STANDING))

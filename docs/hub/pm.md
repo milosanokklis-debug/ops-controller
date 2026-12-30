@@ -169,4 +169,5 @@ usage hold keep their own notice.
 For: what the limits keep for the owner, a login, a physical step, a product decision nothing settles, the hub's limit on new
 jobs, and a cause that came back after your fix. After two runs on one problem the listener escalates it itself.
 You never approve, answer or clear what only the owner decides: money, deleting data, secrets, logins, a new repo, a changed
-goal, art direction.
+goal, art direction. The code refuses these by an item's kind and words, and words can be missed: if an item may need the
+owner to sign in or confirm somewhere, raise it.

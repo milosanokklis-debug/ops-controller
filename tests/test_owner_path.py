@@ -297,6 +297,19 @@ class JobCommands(Commands):
         self.run_(*ask)
         self.assertEqual(self.to_pm(), [])
 
+    def test_a_long_item_or_a_note_with_a_blank_line_is_not_handed_over_again(self):
+        self.w.jobs[self.jid]["state"] = "awaiting_approval"
+        env = {"OPSCTL_STATE_DIR": self.sd, "OPSCTL_SETTINGS": os.path.join(self.sd, "settings.json")}
+        for kind in ("helpmee", "connection"):
+            for text, note in (("the disk is full", "buy a disk\nWhy: one\n\ntwo\n \nTried: x"), ("connection a: " + "x " * 1200, "buy it")):
+                with self.subTest(kind=kind, text=text[:20]):
+                    self.assertTrue(owner_path.raise_to_owner(self.hub, {"job": self.jid, "kind": kind, "text": text}, note))
+                    flag = self.w.active_flag(self.jid, "helpmee")
+                    flag["reason"] = flag["reason"][:owner_path.REASON_MAX]  # the hub's cap
+                    self.assertTrue(owner_path.hand_over(self.hub, self.hub.job(self.jid), kind, text, env))
+                    self.assertEqual((owner_path.items(self.sd), self.w.open_questions(self.jid)), ({}, []))
+                    self.w._clear_flag(self.jid, "helpmee", "person:owner")
+
     def test_another_item_whose_words_are_in_a_raised_helpmee_reaches_the_pm(self):
         self.w.jobs[self.jid]["state"] = "awaiting_approval"
         for kind, text in (("helpmee", "server A has its disk full and needs a new one"),

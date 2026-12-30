@@ -95,9 +95,10 @@ RULES = (
 _COMPILED = tuple((why, re.compile(rx, re.I)) for why, rx in RULES)
 
 
-_LOGIN = re.compile(r"\b(?:log(?:ged|ging)?|sign(?:ed|ing|s)?)[ -]?in(?:to)?\b"
-                    r"(?![ -](?:tests?|buttons?|forms?|routes?|handlers?|components?|endpoints?|code|bugs?)\b)"
-                    r"|\b(?:2fa|mfa|two-factor|passkey|one-time (?:code|password)|verification code)\b", re.I)
+_LOGIN = re.compile(r"\b(?:log(?:ged|ging)?|sign(?:ed|ing|s)?)(?: (?:back|him|her|them|you|us|me|yourself|himself))?[ -]?in(?:to)?\b"
+                    r"(?![ -](?:tests?|buttons?|forms?|routes?|handlers?|components?|endpoints?|bugs?)\b)"
+                    r"|\b(?:2fa|mfa|two-factor|passkey|captcha|oauth|passcode|one-time (?:code|password)|(?:verification|device) code"
+                    r"|session (?:has |is )?(?:expired|ended)|expired session|re-?auth\w*|authenticate|authori[sz]e)\b", re.I)
 
 
 def needs_login(text):

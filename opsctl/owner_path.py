@@ -79,13 +79,20 @@ def has_pm(hub, job, env):
 
 
 def _asked(job, text):
-    """The PM or the owner has this very item already: a question still open, or a HELPMEE raise_to_owner wrote (the PM's note after
-    the text, or before it). Words that only occur in another item are no match: that item would be lost."""
-    def raised(reason):
-        return reason.startswith(text) and RAISED.match(reason, len(text)) \
-            or RAISED.match(reason) and reason.partition("\n\n")[2] == text
+    """The PM or the owner has this very item already: a question still open, or a HELPMEE raise_to_owner wrote. Words that only
+    occur in another item are no match: that item would be lost."""
     return any(q.get("answer") is None and (owner_text(q) + "\n\nPM").startswith(text + "\n\nPM") for q in job.get("questions") or []) \
-        or any(f.get("kind") == "helpmee" and not f.get("cleared_at") and raised(str(f.get("reason"))) for f in job.get("flags") or [])
+        or any(f.get("kind") == "helpmee" and not f.get("cleared_at") and _raised(str(f.get("reason")), text)
+               for f in job.get("flags") or [])
+
+
+def _raised(reason, text):
+    """reason is text with the PM's note after it, or before it (raise_to_owner); at the hub's cap the end of text is missing."""
+    notes = list(RAISED.finditer(reason))
+    found = [reason[:notes[-1].start()]] if notes else []
+    if notes and not notes[0].start():
+        found.append(reason.partition("\n\n")[2])
+    return text in found or len(reason) >= REASON_MAX and any(t and text.startswith(t) for t in found)
 
 
 def hand_over(hub, job, kind, text, env, args=None, waits=True):
@@ -167,6 +174,7 @@ def raise_to_owner(hub, item, note):
     where the hub takes no HELPMEE, a to-do. False while another HELPMEE is open on the job. item: {job, kind, text, args} and
     `question`, its id, when it is one."""
     jid, kind, text, args = item["job"], item["kind"], item["text"], item.get("args") or {}
+    note = re.sub(r"\n\s*\n", "\n", note)  # the first blank line ends the note: _raised
     lead = note if note.startswith("PM limit:") else "PM: " + note
     led = lambda t: "%s\n\n%s" % (lead, t) if t else lead
     if item.get("question"):

@@ -3,7 +3,7 @@
 ## Unreleased
 - The listener reports to the hub what woke each board's project manager, when its runs started and how they ended, which
   events got no run and why, and what runs or waits now. The website shows it as one log per board with a health line. It
-  sends only changes and never an event's text. Needs hub v3.121; with an older hub nothing changes (job acf4b434).
+  sends only changes and never an event's text. Needs hub v3.122; with an older hub nothing changes (job acf4b434).
 - A run reports only its own cost. A run without a result line reports none (it was 0), and a resumed session whose first
   result has only the session's total reports none instead of counting the earlier runs again. The listener and the
   consoles keep over a restart whether a run was resumed. The cost in the evidence of a slow or repeating job is the hub's

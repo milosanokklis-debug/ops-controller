@@ -136,8 +136,8 @@ class World:
         self.board_entries = []    # v3.109 a board's log and the owner's messages
         self.board_chat = True     # False: a hub before v3.113, the chat, reply and memory routes answer 404
         self.board_memory = []     # v3.113 what the PMs remember
-        self.pm_log_routes = True  # False: a hub before v3.121, the PM log route answers 404
-        self.pm_steps = []         # v3.121 the steps of the PM log as (board, step), each stored once
+        self.pm_log_routes = True  # False: a hub before v3.122, the PM log route answers 404
+        self.pm_steps = []         # v3.122 the steps of the PM log as (board, step), each stored once
         self.pm_states = {}        # board -> its PM's last reported state
         self.pm_refuses = None     # a HubError every POST of the PM log raises
         self.pm_reports = []       # every POST of the PM log as (time, board, body), refused ones too
@@ -1069,7 +1069,7 @@ class DeviceHub:
         e["read_at"] = e["read_at"] or self.w.now
         return copy.deepcopy(e)
 
-    # ---- v3.121 the PM log
+    # ---- v3.122 the PM log
     def report_pm(self, bid, steps, state):
         self._log("report_pm", bid)
         self.w.pm_reports.append((self.w.now, bid, copy.deepcopy({"steps": steps, "state": state})))

@@ -1,4 +1,4 @@
-"""Job acf4b434: the listener reports to the hub what woke each board's project manager, its runs and its state (hub v3.121)."""
+"""Job acf4b434: the listener reports to the hub what woke each board's project manager, its runs and its state (hub v3.122)."""
 import json
 import os
 import unittest

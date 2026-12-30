@@ -1,4 +1,4 @@
-"""What the listener tells the hub's PM log (contract v3.121, docs/hub/pm.md "The log"): the steps of each event of a
+"""What the listener tells the hub's PM log (contract v3.122, docs/hub/pm.md "The log"): the steps of each event of a
 project manager (queued, started, ended, dropped) and, per board, what runs, what waits and the runs of the day.
 
 Steps are kept in pm_steps (saved, the newest KEEP) until the hub took them, so an error or a restart loses none; the
@@ -14,7 +14,7 @@ STEPS = 20       # a report, the hub's limit
 REPORTS = 3      # a tick
 LINE = 300
 RETRY = 120      # seconds after an error
-NO_ROUTE = 3600  # after a hub before v3.121 refused
+NO_ROUTE = 3600  # after a hub before v3.122 refused
 REFUSED = (403, 404, 413, 422)  # the same report fails again: it is dropped, so it holds nothing back
 NOT_A_JOB = ("message", "proposal", "stuck", "review", "verify", "fast-fix")  # what these events are about
 
@@ -27,12 +27,12 @@ def fact(key, kind, line, about):
 
 
 def fact_of(e):
-    """The fact of an entry of pm_q; one queued before v3.121 does not tell its job."""
+    """The fact of an entry of pm_q; one queued before v3.122 does not tell its job."""
     return e.get("fact") or dict(fact(e["event"]["key"], e["event"]["kind"], e["event"]["line"], ""), job_id=None)
 
 
 def run_fact(a):
-    """The fact of a PM run from its aux record; one started before v3.121 kept only its key."""
+    """The fact of a PM run from its aux record; one started before v3.122 kept only its key."""
     key = a["key"].partition(":")[2]
     return a.get("event") or {"event": key, "kind": key.split(":")[0], "line": key[:LINE], "job_id": None}
 
@@ -45,7 +45,7 @@ class PmLogMixin:
         self.pm_steps = (self.pm_steps + [[board, dict(event, step=step, at=_utc(now), **more)]])[-KEEP:]
 
     def _pm_drop(self, key, outcome, now):
-        """The event leaves pm_q. Without a run of it that is a step of the log; one queued before v3.121 has none."""
+        """The event leaves pm_q. Without a run of it that is a step of the log; one queued before v3.122 has none."""
         e = self.pm_q.pop(key, None)
         if e and e.get("fact") and not e.get("ran") and not e.get("returned"):
             self._pm_step(agents.board_id(e["job"]), e["fact"], "dropped", now, outcome=outcome)

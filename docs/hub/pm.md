@@ -34,7 +34,7 @@ Each board has one log on the website, with a health line. Your `opsctl pm` acti
 is nothing to report. The listener adds, for each event, that it was queued, started, ended (done, failed, stopped by a login
 or usage limit, or unknown) or dropped without a run: gone, returned (two runs did not settle it), over the daily limit, or
 its run could not start. It sends the event's key and one line, never its text, and what runs and waits only on a change.
-A report that did not reach the hub is sent again. Code: `opsctl/listen/pm_log.py`; hub contract v3.121.
+A report that did not reach the hub is sent again. Code: `opsctl/listen/pm_log.py`; hub contract v3.122.
 
 ## Events
 - `question:<id>`: `opsctl pm answer`, from the doc, the handoff, the log and the job's history. Money, deleting data,

@@ -10,6 +10,8 @@ the project in a data block and `project note` logs a note in it. There (OPS_CON
 `answer` is refused in an event turn (OPS_CONSOLE_TURN=event), for every question and drive: the hub stores it as
 `console:<lane>`, which readers take for the owner's words.
 `opsctl console connections attach|remove` changes this PC's lane profile, not the hub, and only in an owner turn.
+`opsctl console ref-deletion list` prints the lane's waiting ref deletions in a data block; `approve` passes on the owner's
+approval of one, only in his own turn and only for the ref and commit that the list shows (hub v3.112).
 `opsctl console connections` prints one line per connection instead: lane/device name: state, error and fix.
 Exit 0 done, 1 hub refusal or hub unreachable, 2 refused here (bad usage or no token; nothing was sent).
 """
@@ -26,7 +28,9 @@ from opsctl.jobcli import Refused, _Parser
 from opsctl.settings import LANES
 
 TOKEN_ENV = "OPS_CONSOLE_TOKEN"
-HUB_SINCE = {"after-merge": "v3.101", "close-unmet": "v3.106"}
+HUB_SINCE = {"after-merge": "v3.101", "close-unmet": "v3.106", "ref-deletion": "v3.112"}
+
+REF_DELETIONS = "/console/ref-deletions"
 
 
 def parser():
@@ -87,6 +91,15 @@ def parser():
     cu.add_argument("--items", required=True, help="every open after-merge item, e.g. 3,done:2")
     cu.add_argument("--reason", required=True, help="why they are not met, in the owner's words")
     cu.add_argument("--follow-up", help="the job that takes the items over")
+    rd = sub.add_parser("ref-deletion", help="the branches and backup tags that wait for the owner's approval of their "
+                        "deletion (hub v3.112)").add_subparsers(dest="action", parser_class=_Parser)
+    rd.add_parser("list", help="the lane's waiting requests, oldest first")
+    ra = rd.add_parser("approve", help="pass on the owner's approval of one request (owner turns only); the device that "
+                       "asked then deletes the ref")
+    ra.add_argument("id", help="the request's id from the list")
+    ra.add_argument("--ref", required=True, help="the full ref the owner was shown, e.g. refs/heads/<branch>")
+    ra.add_argument("--commit", required=True, help="the full commit he was shown")
+    ra.add_argument("--words", required=True, help="his approval as he typed it in this turn")
     f = sub.add_parser("flag", help="set a flag")
     f.add_argument("id")
     f.add_argument("kind", choices=FLAGS)
@@ -217,6 +230,10 @@ def route(a, stdin, lane, project=None):
         digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()[:24]
         body["idempotency_key"] = "console-project-%s-%s" % (lane, digest)
         return "POST", "/console/projects", body
+    if a.cmd == "ref-deletion":
+        if not a.action:
+            raise Refused("ref-deletion needs list or approve")
+        return "GET", REF_DELETIONS, None  # approve reads the list first
     base = "/console/jobs/%s" % _q(a.id)
     if a.cmd == "submit":
         return "POST", base + "/submit", {}
@@ -263,6 +280,9 @@ def main(argv, env=None, out=None, hub=None, stdin=None):
         if a.cmd == "answer" and env.get("OPS_CONSOLE_TURN") == "event":
             raise Refused("an event turn never answers a question (no owner is in it): leave the question open for "
                           "the owner")
+        approves_ref = a.cmd == "ref-deletion" and a.action == "approve"
+        if approves_ref and (env.get("OPS_CONSOLE_TURN") != "owner" or project):
+            raise Refused("only an owner turn of the lane's console passes on the owner's approval of a ref deletion")
         attaches = a.cmd == "connections" and a.action in ("attach", "remove")
         if attaches:
             if env.get("OPS_CONSOLE_TURN") != "owner" or project or lane not in LANES or settings.load(env)["lane"] != lane:
@@ -290,7 +310,14 @@ def main(argv, env=None, out=None, hub=None, stdin=None):
             hub(env).turn(token).append([{"kind": "text", "body": {"text": text}}])
         return attachments.attach(a.images, a.caption, "/api/ops/console-attachments", {"lane": lane}, post, env, out)
     try:
-        status, data = hub(env).turn(token).call(method, path, body)
+        turn = hub(env).turn(token)
+        status, data = turn.call(method, path, body)
+        if approves_ref and status == 200:
+            method, path, body = _approval(a, data)
+            status, data = turn.call(method, path, body)
+    except Refused as e:
+        out.write("opsctl console: %s\n" % e)
+        return 2
     except HubError as e:
         out.write("opsctl console: %s\n" % e)
         return 1
@@ -298,7 +325,7 @@ def main(argv, env=None, out=None, hub=None, stdin=None):
         d = data if isinstance(data, dict) else {"detail": data}
         out.write("opsctl console: %s %s: %d %s: %s\n" % (method, path, status, d.get("error"), d.get("detail")))
         if a.cmd in HUB_SINCE and status == 404:
-            out.write("opsctl console: no such job in this lane, or the hub is older than %s: update the hub\n"
+            out.write("opsctl console: no such job or request in this lane, or the hub is older than %s: update the hub\n"
                       % HUB_SINCE[a.cmd])
         return 1
     if a.cmd == "create" and project:
@@ -314,11 +341,39 @@ def main(argv, env=None, out=None, hub=None, stdin=None):
     if a.cmd == "project" and a.action == "show":
         out.write(data_block("project", json.dumps(data, indent=2, ensure_ascii=False)) + "\n")
         return 0
+    if approves_ref:
+        out.write("approved: %s (request %s). The device that asked deletes it now and reports on the job\n" % (a.ref, a.id))
+        return 0
+    if a.cmd == "ref-deletion":
+        out.write(data_block("ref-deletions", "\n\n".join(_deletion(r) for r in data)) + "\n" if data
+                  else "no ref deletion waits for the owner in this lane\n")
+        return 0
     if a.cmd == "connections" and not a.action and isinstance(data, list):
         out.write("".join(_connection_line(c) for c in data) or "no connections reported in this lane\n")
         return 0
     out.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
     return 0
+
+
+def _approval(a, rows):
+    """(method, path, body) that approves the listed request `a.id`; Refused when the list shows another ref or commit."""
+    r = next((r for r in rows if r["id"] == a.id), None)
+    if r is None:
+        raise Refused("no waiting ref deletion %s in this lane (opsctl console ref-deletion list)" % a.id)
+    if (a.ref, a.commit) != (r["ref"], r["commit"]):
+        raise Refused("request %s is about another ref or commit: list it again and show the owner what it says" % a.id)
+    return "POST", "%s/%s/approve" % (REF_DELETIONS, _q(a.id)), {"ref": r["ref"], "tip": r["tip"], "commit": r["commit"],
+                                                                "words": a.words}
+
+
+def _deletion(r):
+    lines = ["request: " + r["id"], "job: " + r["job_id"], "repo: " + r["repo"], "ref: " + r["ref"],
+             "commit: " + r["commit"]]
+    if r["tip"] != r["commit"]:
+        lines.append("tag object: " + r["tip"])
+    if r.get("pull"):
+        lines.append("closes PR: " + r["pull"])
+    return "\n".join(lines + ["why: " + r["why"]])
 
 
 def _connection_line(c):

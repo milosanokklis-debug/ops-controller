@@ -334,7 +334,7 @@ class TestRefDeletion(Case):
     def row(self, **over):
         return dict({"id": "d-1", "job_id": "j-1", "repo": "me/made-up", "kind": "delete", "state": "open",
                      "ref": self.REF, "tip": self.TIP, "commit": self.COMMIT, "why": "holds private text",
-                     "pull": {"number": 7, "title": "Made up"}, "approval": None}, **over)
+                     "pull": "https://github.com/me/made-up/pull/7", "approval": None}, **over)
 
     def approve(self, *rows, rid="d-1", ref=None, commit=None, turn="owner", **env):
         self.hub.replies[:0] = [(200, list(rows))]
@@ -351,7 +351,7 @@ class TestRefDeletion(Case):
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.hub.calls, [(TOKEN, "GET", self.PATH, None)])
         self.assertTrue(out.startswith("<<<data:ref-deletions:"), out)
-        for fact in ("d-1", "j-1", "me/made-up", self.REF, self.COMMIT, "tag object: " + self.TIP, "closes PR: #7",
+        for fact in ("d-1", "j-1", "me/made-up", self.REF, self.COMMIT, "tag object: " + self.TIP, "closes PR: https://github.com/me/made-up/pull/7",
                      "holds private text", "d-2", "refs/heads/made-up"):
             self.assertIn(fact, out)
         self.assertEqual((out.count("tag object:"), out.count("closes PR:"), out.count("<<<end")), (1, 1, 1))

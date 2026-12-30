@@ -4,7 +4,7 @@
 - Status reports. Ask a lane console for the status and it runs `opsctl console report`; ask the Concierge and
   `opsctl concierge report` covers every lane (`--lane work` for one). Each says what needs you, what finished, what is
   running and what is stuck. The hub writes the text, so no model reads the jobs. Once a day at 08:00 it also puts the
-  report in the console's chat when something changed; `--at 09:00` moves it, `--at off` stops it. Needs hub v3.121
+  report in the console's chat when something changed; `--at 09:00` moves it, `--at off` stops it. Needs hub v3.122
   (job 8cbd278a).
 - A run reports only its own cost. A run without a result line reports none (it was 0), and a resumed session whose first
   result has only the session's total reports none instead of counting the earlier runs again. The listener and the

@@ -90,7 +90,7 @@ class TestCommands(Case):
 
 
 class TestReport(Case):
-    """Job 8cbd278a: one status report across the lanes, each lane's text written by the hub (v3.121)."""
+    """Job 8cbd278a: one status report across the lanes, each lane's text written by the hub (v3.122)."""
 
     def test_prints_the_report_of_every_lane(self):
         self.hub.replies = [(200, {"lane": x, "text": "%s report" % x}) for x in ("personal", "work", "hub")]

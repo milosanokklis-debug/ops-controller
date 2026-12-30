@@ -69,7 +69,7 @@ def parser():
     c = command("relay", "a message to the lane's console")
     c.add_argument("--text", required=True)
     c.add_argument("--wait", action="store_true", help="wait for the reply, up to 10 minutes")
-    c = sub.add_parser("report", help="the status report of every lane, written by the hub (hub v3.121)")
+    c = sub.add_parser("report", help="the status report of every lane, written by the hub (hub v3.122)")
     c.add_argument("--lane", choices=LANES, help="this lane only")
     console_cli.add_report(c)
     sub.add_parser("route", help="split a request into parts with their lane").add_argument("--text", required=True)

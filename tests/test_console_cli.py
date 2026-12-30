@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from opsctl import owner_path
+from opsctl import owner_path, state
 from opsctl.hub import HubError
 
 try:
@@ -93,9 +93,7 @@ class TestEventTurnOnABoardWithAPm(Case):
         self.device = mock.Mock()
         self.device.job.side_effect = lambda jid: self.job
         self.device.project_mode.return_value = "managed"
-        p = mock.patch.object(console_cli, "_device", return_value=self.device, create=True)
-        p.start()
-        self.addCleanup(p.stop)
+        self.hub.plain = self.device
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.sd = d.name
@@ -117,8 +115,8 @@ class TestEventTurnOnABoardWithAPm(Case):
 
     def test_on_a_standing_board_with_a_pm_too(self):
         self.job.update(project_id=None, project_role=None, board_id="personal-coding")
-        with mock.patch.object(owner_path, "has_pm", return_value=True):
-            rc, out = self.turn(*self.FLAG)
+        state.save(self.sd, {"listener": {"pm_routes": True}})
+        rc, out = self.turn(*self.FLAG)
         self.assertEqual((rc, self.hub.calls, len(owner_path.items(self.sd))), (0, [], 1), out)
 
     def test_without_a_pm_or_in_an_owner_turn_it_is_set_as_before(self):
@@ -135,6 +133,13 @@ class TestEventTurnOnABoardWithAPm(Case):
         self.assertEqual((rc, len(self.hub.calls)), (0, 1), out)
         self.device.job.assert_not_called()
 
+    def test_a_sign_in_push_needs_an_owner_turn(self):
+        argv = ("connections", "helpmee", "zeepo", "claude.ai Figma")
+        rc, out = self.turn(*argv)
+        self.assertEqual((rc, self.hub.calls), (2, []), out)
+        self.assertIn("devops flag", out)
+        self.assertEqual((self.turn(*argv, turn="owner")[0], len(self.hub.calls)), (0, 1))
+
     def test_an_unreadable_board_sends_nothing(self):
         self.device.project_mode.side_effect = HubError("no hub")
         rc, out = self.turn(*self.FLAG)
@@ -146,7 +151,9 @@ class TestEventTurnOnABoardWithAPm(Case):
         raised = {"id": "q-3", "audience": "owner", "text": "Pay for it?", "answer": None}
         flags = [{"kind": "question", "reason": waits["text"]}, {"kind": "devops", "reason": "x"}]
         job = dict(self.job, questions=[waits, other, raised], flags=flags)
-        for argv, reply in ((("job", "j-1"), job), (("jobs",), [job]), (("jobs",), {"jobs": [job], "next_cursor": None})):
+        acts = [((cmd, "j-1"), job) for cmd in ("job", "approve", "cancel", "retry", "submit")]
+        acts += [(("reject", "j-1", "--note", "n"), job), (("clear", "j-1", "devops"), job), (("flag", "j-1", "devops", "x"), job)]
+        for argv, reply in acts + [(("jobs",), [job]), (("jobs",), {"jobs": [job], "next_cursor": None})]:
             with self.subTest(argv=argv, reply=type(reply).__name__):
                 self.hub.replies = [(200, json.loads(json.dumps(reply)))]
                 rc, out = self.turn(*argv)

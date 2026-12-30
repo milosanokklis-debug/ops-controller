@@ -139,7 +139,7 @@ Only you raise something to the owner on your board. Every way an agent, the lis
 | Hub: PC offline, daily summary, usage limit, check-in and calendar pushes | ops-hub `src/loops/` | The owner, a notice and no question | The same |
 | A HELPMEE the lane console sets in an event turn, a turn no owner message started | `opsctl/console_cli.py` `route` | You | The owner |
 | The lane console's reply to an event turn | ops-hub `src/notify.ts` | What it did, a push and no question. It does not see what waits for you | The same, and what waits for the owner |
-| The lane console sends a connection's sign-in step | ops-hub `src/routes/connections.ts` | The owner asked for it there | The same |
+| The lane console sends a connection's sign-in step | ops-hub `src/routes/connections.ts` | Only in an owner turn: the owner asked for it there | The same |
 
 ## Where the rule holds
 opsctl enforces it: the agents' commands and the listener share one check of "this board has a PM", `opsctl/owner_path.py`. The

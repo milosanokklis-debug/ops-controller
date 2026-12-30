@@ -5,7 +5,7 @@
   `opsctl console move <job id> <board id>` moves a job to a project or a standing board, and
   `opsctl console project show <id>` shows one project's sections and jobs. A project that approves its jobs itself takes
   no AUTO job you have not approved: make it a PLAN job, or approve it first and then move it. Create and show need hub
-  v3.117 (job 7ad76d45).
+  v3.123 (job 7ad76d45).
 - A run reports only its own cost. A run without a result line reports none (it was 0), and a resumed session whose first
   result has only the session's total reports none instead of counting the earlier runs again. The listener and the
   consoles keep over a restart whether a run was resumed. The cost in the evidence of a slow or repeating job is the hub's

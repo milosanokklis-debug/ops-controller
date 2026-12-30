@@ -7,7 +7,7 @@ In a project console's turn (hub v3.76) they act on that project only (403 wrong
 the project in a data block and `project note` logs a note in it. There (OPS_CONSOLE_PROJECT set) `create` exits 1
 "project link missing" unless the hub's answer is a change job of that project.
 In a lane terminal, `create --project <id>` makes the job in that project (the same check), `move` puts a job on another
-board and `project show <id>` prints a short view of one project of the lane (hub v3.117). The hub takes create and move
+board and `project show <id>` prints a short view of one project of the lane (hub v3.123). The hub takes create and move
 only in an owner turn, and no AUTO job the owner has not approved in a project that approves its jobs itself.
 `opsctl console attach` stores images on the website and posts one console message that shows them.
 `answer` is refused in an event turn (OPS_CONSOLE_TURN=event), for every question and drive: the hub stores it as
@@ -30,7 +30,7 @@ from opsctl.settings import LANES
 
 TOKEN_ENV = "OPS_CONSOLE_TOKEN"
 HUB_SINCE = {"after-merge": ("job", "v3.101"), "close-unmet": ("job", "v3.106"), "move": ("job or board", "v3.104")}
-PROJECT_SINCE = ("project", "v3.117")
+PROJECT_SINCE = ("project", "v3.123")
 
 
 def parser():
@@ -49,13 +49,13 @@ def parser():
     c.add_argument("--json", help="the whole JobInput as JSON; - reads stdin")
     c.add_argument("--drive", choices=("plan", "auto"), help="plan: the owner shapes the plan with the Qualifier and "
                    "allows the merge; auto (the hub's default): the agents run it end to end")
-    c.add_argument("--project", help="make it in this project of the lane (owner turns only; hub v3.117)")
+    c.add_argument("--project", help="make it in this project of the lane (owner turns only; hub v3.123)")
     mv = sub.add_parser("move", help="put a job on another board of the lane (owner turns only; hub v3.104)")
     mv.add_argument("id")
     mv.add_argument("board", help="a project id, or a standing board such as general-work")
     pr = sub.add_parser("project", help="start a hub project in this lane (PLAN drive) or show one; in a project "
                         "console: show it, log a note, schedule its jobs").add_subparsers(dest="action", parser_class=_Parser)
-    sh = pr.add_parser("show", help="a project of the lane: sections, jobs, last changes (hub v3.117); without an id, the "
+    sh = pr.add_parser("show", help="a project of the lane: sections, jobs, last changes (hub v3.123); without an id, the "
                        "project console's project: doc, sections, jobs, log, schedules")
     sh.add_argument("id", nargs="?")
     pr.add_parser("note", help="log a note (a result, a link) in the project console's project").add_argument("text")

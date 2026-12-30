@@ -572,7 +572,7 @@ class TestAnswerHelp(unittest.TestCase):
 
 
 class TestLaneProjectJobs(Case):
-    """Job 7ad76d45: a lane console adds a job to a project, moves one and reads one project (hub v3.117)."""
+    """Job 7ad76d45: a lane console adds a job to a project, moves one and reads one project (hub v3.123)."""
     P = "proj-1234567890"
     CREATE = ("create", "--project", P, "--title", "T", "--prompt", "Do")
     LINKED = {"id": "j-1", "project_id": P, "project_role": "change"}
@@ -681,8 +681,8 @@ class TestLaneProjectJobs(Case):
                     self.assertEqual("hub is older" in out, status == 404)
 
     def test_7ad76d45_a_404_names_what_is_missing_and_the_hub_version(self):
-        for argv, what in ((self.CREATE, "no such project in this lane, or the hub is older than v3.117"),
-                           (("project", "show", self.P), "no such project in this lane, or the hub is older than v3.117"),
+        for argv, what in ((self.CREATE, "no such project in this lane, or the hub is older than v3.123"),
+                           (("project", "show", self.P), "no such project in this lane, or the hub is older than v3.123"),
                            (("move", "j-1", self.P), "no such job or board in this lane, or the hub is older than v3.104")):
             with self.subTest(argv=argv):
                 self.hub.replies.append((404, {"error": "not_found", "detail": "no such route"}))

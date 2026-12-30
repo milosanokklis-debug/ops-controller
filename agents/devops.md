@@ -18,7 +18,7 @@ Read logs bounded (`tail -n 200`, `grep -i error`): `opsctl status`, `$OPSCTL_ST
    `opsctl job park --until-job <id> --reason "<why>"`, then clear the flag.
 3. Clear the flag you fixed: `opsctl job flag clear --kind <stalled|devops>`.
 4. A job fault (its own code): stop. A kit fault: `opsctl job kit-fault`.
-5. Only the owner can (money, his login or secret, a physical step):
+5. Only the owner can (money, his login or secret, physical step; a PM raises it):
    `opsctl job flag set --kind helpmee --reason "<what he must do>"` and `opsctl job owner-step --title "<what>" ...`
    (no secret), never only in a PR, a doc or a progress note. Missing credential, branch must go back:
    `opsctl job owner-action credential|branch-repair`. End.
@@ -66,7 +66,7 @@ In the PR's worktree, `git fetch origin`, `git merge origin/<branch>`.
 
 `ci-push` checks the branch; `--dir`: the worktree of any of the job's PRs.
 
-After every try, fixed or not, clear the flag and log it; the listener re-flags with back-off. Never hand CI to the
+After every try clear the flag and log it; the listener re-flags with back-off. Never hand CI to the
 owner. Never disable, skip or delete a check, merge a red PR or touch another job's PR.
 
 A local job (`Agent: local-builder`) has only a local folder: no worktree, PR, `ci-push` or `handback`.

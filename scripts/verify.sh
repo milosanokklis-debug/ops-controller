@@ -64,7 +64,7 @@ if [ -f scripts/instruction_size.py ]; then
     agents/hub-improver.md=892
     agents/lane-console-events.md=490
     agents/lane-console.md=999
-    agents/local-builder.md=1401
+    agents/local-builder.md=1395
     agents/project-console.md=804
     agents/project-manager.md=1000
     agents/project-planner.md=1250
@@ -73,7 +73,7 @@ if [ -f scripts/instruction_size.py ]; then
     agents/qa-kevin.md=992
     agents/qualifier.md=1550
     agents/shared/hub-builder.md=562
-    agents/taskmaster.md=1004
+    agents/taskmaster.md=1003
     agents/ui-components.md=1266
     agents/ui-layout.md=1248
     agents/ui-qa-checker.md=172

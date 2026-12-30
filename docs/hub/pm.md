@@ -139,6 +139,17 @@ Only you raise something to the owner on your board. Every way an agent, the lis
 | Hub: PC offline, daily summary, usage limit, check-in and calendar pushes | ops-hub `src/loops/` | The owner, a notice and no question | The same |
 | The lane console sends a connection's sign-in step | ops-hub `src/routes/connections.ts` | The owner asked for it there | The same |
 
+## Where the rule holds
+opsctl enforces it: the agents' commands and the listener share one check of "this board has a PM", `opsctl/owner_path.py`. The
+hub (v3.121) holds back its own messages and lets only the PM's step turn a waiting question into one for the owner.
+It does not cover an agent that calls the hub API itself with the device's key: the hub cannot tell you from another agent
+on the same device.
+
+Boards without a PM keep the older way: classic projects, workspaces, jobs of the old flow or on no board, a standing board
+where `standing_board_pm` is off, and any board with a hub before v3.109. With a hub before v3.121, a Qualifier's question
+and the hub's own messages still go straight to the owner. Before Start project the planner talks to the owner himself, and so
+does the Job-planner of a PLAN job. The owner's answers and orders on a job reach it as always.
+
 ## Escalate
 The owner gets one message that is complete, so he can decide without asking back:
 

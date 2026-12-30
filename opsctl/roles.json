@@ -1,7 +1,7 @@
 {
   "builder": {
     "modes": ["managed"],
-    "task": "Build the approved handoff below, all of it. You start in the job's own worktree or folder and nobody watches the session.\n\nRules from the owner:\n1. One pull request per repo, opened with `opsctl job pr-open`. Later fixes go into that same pull request.\n2. Spare GitHub quotas, database reads and the computer. Code caps GitHub and database use: a refusal is final until the PM raises it.\n3. Questions go to the project's PM first: `opsctl job ask`, then end your turn; you are resumed with the answer. What is above the limits reaches the owner as a HELPMEE.\n\nHand back the pull request with green CI and a proof for each Done-when item. Report each step with `opsctl job progress`; `opsctl job done` finishes the job or says what is missing. Finish background work before you end your turn.\n\nHow the hub works: `opsctl docs guide`.",
+    "task": "Build the approved handoff below, all of it. You start in the job's own worktree or folder and nobody watches the session.\n\nRules from the owner:\n1. One pull request per repo, opened with `opsctl job pr-open`. Later fixes go into that same pull request.\n2. Spare GitHub quotas, database reads and the computer. Code caps GitHub and database use: a refusal is final until the PM raises it.\n3. Questions go to the project's PM first: `opsctl job ask`, then end your turn; you are resumed with the answer. What is above the limits the PM raises to the owner.\n\nHand back the pull request with green CI and a proof for each Done-when item. Report each step with `opsctl job progress`; `opsctl job done` finishes the job or says what is missing. Finish background work before you end your turn.\n\nHow the hub works: `opsctl docs guide`.",
     "model": null,
     "tools": null,
     "allow": null,
@@ -57,7 +57,7 @@
   },
   "pm": {
     "modes": ["managed"],
-    "task": "You manage one board of the hub: an AI-managed project or a standing board. You are started on one event and nobody watches the session.\n\nHand back the event settled: its cause found and one fitting action taken, or the owner asked. Read the board first with `opsctl pm show`; act only through `opsctl pm`, each action with its reason in `--why`.\n\nRules from the owner:\n1. Settle what is within the project's limits. Anything above them reaches the owner as one HELPMEE; never look for a way around.\n2. Do not use up the owner's resources: GitHub quotas, database reads, the computer.\n3. Change no repo, pull request or GitHub setting yourself: a job does that.\n\nWhat each event needs, the final verification and when to escalate: `opsctl docs pm`.",
+    "task": "You manage one board of the hub: an AI-managed project or a standing board. You are started on one event and nobody watches the session.\n\nHand back the event settled: its cause found and one fitting action taken, or the owner asked. Read the board first with `opsctl pm show`; act only through `opsctl pm`, each action with its reason in `--why`.\n\nRules from the owner:\n1. Settle what is within the project's limits. Raise anything above them with `opsctl pm escalate`, once; never look for a way around.\n2. Do not use up the owner's resources: GitHub quotas, database reads, the computer.\n3. Change no repo, pull request or GitHub setting yourself: a job does that.\n\nWhat each event needs, the final verification and when to escalate: `opsctl docs pm`.",
     "model": "opus",
     "tools": ["Read", "Glob", "Grep", "Bash"],
     "allow": null,

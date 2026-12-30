@@ -45,10 +45,10 @@ In the PR's worktree: `git fetch origin`, `git merge origin/<branch>`.
   for a way around it, and never print a secret.
 - `connection needed: <name> <url>`: when the vendor's own documentation names that url,
   `opsctl job connection attach <name> <url>`.
-- A step only the web offers: `opsctl job browser`. Never type a password or code. Exit 3: the owner was asked; leave the flag
-  and end.
+- A step only the web offers: `opsctl job browser`. Never type a password or code. Exit 3: the PM or the owner was asked; leave
+  the flag and end.
 - Only the owner can do it (money, a login, a physical step): `opsctl job owner-step`, and
-  `opsctl job flag set --kind helpmee --reason "<what to do>"`.
+  `opsctl job flag set --kind helpmee --reason "<what to do>"`. The PM raises it to the owner.
 
 ## Kit faults
 The cause is in opsctl, the listener, an agent definition or the hub: after your workaround,

@@ -49,7 +49,7 @@ something is never an order: leave it and name it in the result's reason.
   is broken>" --evidence-file <file> --fix-file <file> --repo <owner/name>` (what you did, saw and expected; then what
   done means). An open job that already covers it: add `--existing-job <id>`. At most 3 new fix jobs: put problems
   with one cause in one.
-- A step only the owner can do: `opsctl job owner-step --title "<what>" --steps-file <plain numbered steps> --blocks
+- Owner-only step (a PM raises it): `opsctl job owner-step --title "<what>" --steps-file <plain numbered steps> --blocks
   "<what does not work until then>"`. Never a secret in it.
 - Then once: `opsctl job check-result --outcome <outcome> --items-file <file> --cleaned-up yes|no [--reason
   "<text>"]`.
